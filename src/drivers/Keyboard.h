@@ -79,6 +79,18 @@ private:
 
     static const KeyCode _map[ROWS][COLS];
 
+    // ALPHA plane. Only cells whose ALPHA action differs from _map are listed;
+    // KeyCode::NONE means "no ALPHA action, emit the primary code". SHIFT
+    // combinations stay in the apps.
+    static const KeyCode _alphaMap[ROWS][COLS];
+
+    // Code emitted for the key currently held, so PRESS/RELEASE and autorepeat
+    // stay on the same code even if the ALPHA modifier changes between them.
+    KeyCode _sentCode[ROWS][COLS]{};
+
+    static KeyCode resolveCode(int row, int col);
+    KeyCode heldCode(int row, int col) const;
+
     // State tracking arrays
     bool _rawState[ROWS][COLS]{};
     bool _debState[ROWS][COLS]{};

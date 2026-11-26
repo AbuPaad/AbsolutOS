@@ -212,6 +212,7 @@ uint16_t Keyboard::diagnosticActiveColumns(const uint8_t row) const {
 #else
 
 #include "../lib/TCA9555/TCA9555.h"
+#include "../input/KeyboardManager.h"
 
 // ── Keymap 5×10 ───────────────────────────────────────────────────────────────
 //
@@ -236,8 +237,8 @@ uint16_t Keyboard::diagnosticActiveColumns(const uint8_t row) const {
 const KeyCode Keyboard::_map[Keyboard::ROWS][Keyboard::COLS] = {
     // Transcribed verbatim from keypad-map.json v1 (Casio fx-991ES PLUS 2nd Ed,
     // KiCad R/C indices = hardware matrix.row / matrix.col). 9 sensed rows x 6
-    // driven columns, indexed [row][col]. Primary plane only; SHIFT/ALPHA
-    // planes are resolved above this table.
+    // driven columns, indexed [row][col]. PRIMARY plane; the ALPHA overlay is
+    // the separate _alphaMap table below, SHIFT stays in the apps.
     // C0                      C1                      C2                      C3                      C4                      C5
     { KeyCode::SHIFT      , KeyCode::ALPHA      , KeyCode::UP         , KeyCode::RIGHT      , KeyCode::MODE       , KeyCode::ON          },  // Row 0
     { KeyCode::SOLVE      , KeyCode::SHOW_STEPS , KeyCode::LEFT       , KeyCode::DOWN       , KeyCode::NONE       , KeyCode::LOG_BASE    },  // Row 1
@@ -245,10 +246,46 @@ const KeyCode Keyboard::_map[Keyboard::ROWS][Keyboard::COLS] = {
     { KeyCode::NEG        , KeyCode::DMS        , KeyCode::NONE       , KeyCode::SIN        , KeyCode::COS        , KeyCode::TAN         },  // Row 3
     { KeyCode::VAR        , KeyCode::NONE       , KeyCode::LPAREN     , KeyCode::RPAREN     , KeyCode::FORMAT     , KeyCode::NONE        },  // Row 4
     { KeyCode::NUM_7      , KeyCode::NUM_8      , KeyCode::NUM_9      , KeyCode::DEL        , KeyCode::AC         , KeyCode::NONE        },  // Row 5   C5 unpopulated
-    { KeyCode::NUM_4      , KeyCode::NUM_5      , KeyCode::NUM_6      , KeyCode::MUL        , KeyCode::DIV        , KeyCode::NONE        },  // Row 6   C5 unpopulated
-    { KeyCode::NUM_1      , KeyCode::NUM_2      , KeyCode::NUM_3      , KeyCode::ADD        , KeyCode::SUB        , KeyCode::NONE        },  // Row 7   C5 unpopulated
+    { KeyCode::NUM_4      , KeyCode::NUM_5      , KeyCode::NUM_6      , KeyCode::ADD        , KeyCode::DIV        , KeyCode::NONE        },  // Row 6   r7c4=+ r7c5=÷
+    { KeyCode::NUM_1      , KeyCode::NUM_2      , KeyCode::NUM_3      , KeyCode::MUL        , KeyCode::SUB        , KeyCode::NONE        },  // Row 7   r8c4=× r8c5=−
     { KeyCode::NUM_0      , KeyCode::DOT        , KeyCode::EXP        , KeyCode::ANS        , KeyCode::EXE        , KeyCode::NONE        },  // Row 8   C5 unpopulated
 };
+
+// ── ALPHA plane (9x6, same indexing as _map) ────────────────────────────────
+//
+// Only cells whose ALPHA action differs from the primary map are populated.
+// Every other cell is KeyCode::NONE, which means "no ALPHA action — emit the
+// primary code", so the ALPHA layer changes nothing it does not name here.
+//   [4][3] ALPHA + )  →  variable x  (the same code VAR_X emits unmodified)
+const KeyCode Keyboard::_alphaMap[Keyboard::ROWS][Keyboard::COLS] = {
+    // C0                      C1                      C2                      C3                      C4                      C5
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 0
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 1
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 2
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 3
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::VAR_X      , KeyCode::NONE       , KeyCode::NONE        },  // Row 4
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 5
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 6
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 7
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 8
+};
+
+// Plane precedence above this driver is shiftAlpha > shift > alpha > primary.
+// Only the ALPHA plane is carried here; SHIFT combinations stay in the apps.
+KeyCode Keyboard::resolveCode(const int row, const int col) {
+    if (vpam::KeyboardManager::instance().isAlpha()) {
+        const KeyCode alpha = _alphaMap[row][col];
+        if (alpha != KeyCode::NONE) return alpha;
+    }
+    return _map[row][col];
+}
+
+// The code the held key was pressed with; keeps RELEASE and autorepeat on the
+// same code when the ALPHA modifier is consumed between PRESS and RELEASE.
+KeyCode Keyboard::heldCode(const int row, const int col) const {
+    const KeyCode sent = _sentCode[row][col];
+    return sent != KeyCode::NONE ? sent : resolveCode(row, col);
+}
 
 namespace {
 
@@ -412,15 +449,19 @@ void Keyboard::doScan() {
                 if (rawNow != _debState[r][c]) {
                     _debState[r][c] = rawNow;
 
-                    const KeyCode kc = _map[r][c];
+                    const KeyCode kc = rawNow ? resolveCode(r, c)
+                                              : heldCode(r, c);
                     if (kc != KeyCode::NONE) {
                         // Deviation from the rig: the rig emits events even for
                         // KeyCode::NONE cells; this driver keeps NONE silent.
                         pushEvent({kc, rawNow ? KeyAction::PRESS
                                               : KeyAction::RELEASE, r, c});
                         if (rawNow) {
+                            _sentCode[r][c] = kc;
                             _arTimer[r][c] = now;
                             _repeatStarted[r][c] = false;
+                        } else {
+                            _sentCode[r][c] = KeyCode::NONE;
                         }
                     }
                 }
@@ -428,7 +469,7 @@ void Keyboard::doScan() {
 
             // Autorepeat (only while the key is still debounced-held).
             if (_debState[r][c] && _rawState[r][c]) {
-                const KeyCode kc = _map[r][c];
+                const KeyCode kc = heldCode(r, c);
                 if (kc != KeyCode::NONE) {
                     const uint32_t threshold = _repeatStarted[r][c]
                         ? KEY_AUTOREPEAT_RATE_MS
@@ -486,11 +527,12 @@ void Keyboard::forceReleaseAll() {
     for (int r = 0; r < ROWS; ++r) {
         for (int c = 0; c < COLS; ++c) {
             if (_debState[r][c]) {
-                const KeyCode kc = _map[r][c];
+                const KeyCode kc = heldCode(r, c);
                 if (kc != KeyCode::NONE) {
                     pushEvent({kc, KeyAction::RELEASE, r, c});
                 }
             }
+            _sentCode[r][c] = KeyCode::NONE;
             _rawState[r][c] = false;
             _debState[r][c] = false;
             _repeatStarted[r][c] = false;
