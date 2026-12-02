@@ -6,7 +6,8 @@
     "srcDir": "src",
     "flags": [
       "-I.", "-Isrc", "-I../z8lua/src",
-      "-fpermissive", "-Wno-all", "-Wno-deprecated-declarations"
+      "-fpermissive", "-Wno-all", "-Wno-deprecated-declarations",
+      "-DLODEPNG_NO_COMPILE_ALLOCATORS"
     ]
   },
   "frameworks": "*",

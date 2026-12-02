@@ -158,6 +158,12 @@ private:
 
     // List helpers (Menu / Capture / Recent / Settings share one row style)
     lv_obj_t* addRow(const char* text, int index, bool focused);
+    /// Menu row with a leading LVGL symbol icon (`ui::fontSymbol()`) and
+    /// trailing chevron on non-numbered profiles.
+    lv_obj_t* addMenuRow(const char* symbol, const char* text, int index, bool focused);
+    /// Choose the Capture auto-send fixture: prefers "capture.jpg", otherwise
+    /// the first .jpg in `_cfg.promptsDir` (empty if none).
+    std::string pickCaptureFixture() const;
     /// A settings row as label (left) + value (right). Casio only: the value
     /// lines up under the wider LCD face, where a space-padded single string
     /// does not. numos keeps the concatenated `addRow` form, byte-identical.
@@ -174,9 +180,12 @@ private:
     lv_obj_t* _screen  = nullptr;
     lv_obj_t* _title   = nullptr;
     lv_obj_t* _content = nullptr;
-    lv_obj_t* _list    = nullptr;      ///< scrolling list viewport (list screens)
-    lv_obj_t* _live    = nullptr;      ///< streaming card text
-    lv_obj_t* _softkey = nullptr;      ///< casio bottom softkey band
+    lv_obj_t* _list           = nullptr; ///< scrolling list viewport (list screens)
+    lv_obj_t* _live           = nullptr; ///< verify check live text
+    lv_obj_t* _loadingSpinner = nullptr; ///< loading screen spinner
+    lv_obj_t* _loadingLabel   = nullptr; ///< loading screen primary status
+    lv_obj_t* _loadingSub     = nullptr; ///< loading screen secondary status
+    lv_obj_t* _softkey        = nullptr; ///< casio bottom softkey band
     lv_obj_t* _scrollUp   = nullptr;   ///< casio corner scroll hint (up mask)
     lv_obj_t* _scrollDown = nullptr;   ///< casio corner scroll hint (down mask)
     std::vector<lv_obj_t*> _rows;      ///< row widgets, restyled on focus change
@@ -197,6 +206,7 @@ private:
     int    _page  = 0;
     bool   _exit  = false;
     bool   _committedShown = false;
+    bool   _streamReceiving = false;
     /// Set when a model pick could not be written to the config. Surfaced in the
     /// screen title, because Settings has no spare line to show a footer in.
     bool   _saveFailed = false;

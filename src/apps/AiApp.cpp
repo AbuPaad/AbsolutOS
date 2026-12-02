@@ -121,22 +121,16 @@ void ensureModelIconDscs() {
 }
 
 const char* const kMenuItems[] = {"Ask", "Capture", "Recent answers", "Settings"};
+const char* const kMenuIcons[] = {
+    LV_SYMBOL_EDIT,
+    LV_SYMBOL_IMAGE,
+    LV_SYMBOL_LIST,
+    LV_SYMBOL_SETTINGS,
+};
 constexpr int     kMenuCount   = 4;
 
-/// Prefilled Ask question. The pad has no letter keys, so arbitrary prose needs
-/// the on-screen KeyboardManager (a later pass) and the question is a compiled
-/// sample. This one is deliberately heavy AND deliberately structured: a redox
-/// balance alone came back as a single page (the model stops as soon as the
-/// simplest reading of the question is satisfied), so the question names the
-/// sections outright. That is what actually exercises the page-break rule,
-/// multi-page pagination and the fell-swoop commit.
-const char* const kAskSample =
-    "Balance the redox equation MnO4^- + Fe^2+ + H^+ -> Mn^2+ + Fe^3+ + H2O. "
-    "Put EACH of these in its own page, separated by a line containing only ---: "
-    "1) oxidation states of every element; 2) the reduction half-reaction with its "
-    "electrons; 3) the oxidation half-reaction with its electrons; 4) the electron "
-    "balance that makes them cancel; 5) the final balanced equation, then a Check "
-    "line counting atoms on both sides.";
+/// Concise default Ask prompt. Users can edit with the keypad or send directly.
+const char* const kAskSample = "Solve x^2 - 5x + 6 = 0 step by step";
 
 /// Calculator-keypad keys as text. The pad has no letters, so maths questions
 /// are typeable natively and arbitrary prose needs the on-screen KeyboardManager
@@ -249,7 +243,10 @@ void AiApp::buildChrome() {
 
 void AiApp::clearContent() {
     _rows.clear();
-    _live = nullptr;
+    _live           = nullptr;
+    _loadingSpinner = nullptr;
+    _loadingLabel   = nullptr;
+    _loadingSub     = nullptr;
     // Both live on _screen (not _content), so losing the pointer would leak the
     // widget on screen for the next view: delete them here, rebuild in the
     // builders that want them.
@@ -300,6 +297,7 @@ const char* AiApp::softkeyLabel() const {
         case Screen::Verify:  return "<- -> page      AC back";
         case Screen::Models:  return "AC back";   // the hint line carries the actions
         case Screen::Settings:return "EXE change   AC back";
+        case Screen::Streaming:return "AC cancel";
         case Screen::Menu:    return "AC exit";
         default:              return "AC back";   // rows carry their own digits now
     }
@@ -426,6 +424,52 @@ lv_obj_t* AiApp::addRow(const char* text, int index, bool focused) {
     return row;
 }
 
+lv_obj_t* AiApp::addMenuRow(const char* symbol, const char* text, int index, bool focused) {
+    lv_obj_t* parent = _list ? _list : _content;
+    if (!parent) return nullptr;
+
+    lv_obj_t* row = lv_obj_create(parent);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(row, SCREEN_W - 2 * PAD, ROW_H - 2);
+    lv_obj_set_pos(row, PAD, index * ROW_H);
+    lv_obj_set_style_radius(row, _sc.radiusRow, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(row, 2, LV_PART_MAIN);
+    applyRowFocus(row, focused, _focusFill, _sc.accent, _sc.rowFocus);
+
+    const uint32_t ink = rowTextColor(focused);
+
+    lv_obj_t* ico = lv_label_create(row);
+    lv_label_set_text(ico, symbol);
+    lv_obj_set_style_text_font(ico, ui::fontSymbol(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ico, lv_color_hex(ink), LV_PART_MAIN);
+    lv_obj_align(ico, LV_ALIGN_LEFT_MID, 0, 0);
+
+    lv_obj_t* lab = lv_label_create(row);
+    char nb[128];
+    if (_numbered) { std::snprintf(nb, sizeof(nb), "%d:%s", index + 1, text); text = nb; }
+    lv_label_set_text(lab, text);
+    lv_obj_set_style_text_font(lab, ui::fontUi(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lab, lv_color_hex(ink), LV_PART_MAIN);
+    lv_label_set_long_mode(lab, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(lab, SCREEN_W - 2 * PAD - (_numbered ? 34 : 48), ROW_H - 6);
+    lv_obj_align(lab, LV_ALIGN_LEFT_MID, 20, 0);
+
+    if (!_numbered) {
+        lv_obj_t* chev = lv_label_create(row);
+        lv_label_set_text(chev, LV_SYMBOL_RIGHT);
+        lv_obj_set_style_text_font(chev, ui::fontSymbol(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(chev, lv_color_hex(ink), LV_PART_MAIN);
+        lv_obj_align(chev, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+
+    _rows.push_back(row);
+    return row;
+}
+
 /**
  * A settings row as label (left) + value (right). Casio only — under the wider
  * LCD face a space-padded single string ("model     google/gemini…") does not
@@ -521,18 +565,36 @@ void AiApp::showMenu() {
     buildChrome();
     setTitle("AI");
     beginList();
-    for (int i = 0; i < kMenuCount; ++i) addRow(kMenuItems[i], i, i == 0);
+    for (int i = 0; i < kMenuCount; ++i)
+        addMenuRow(kMenuIcons[i], kMenuItems[i], i, i == 0);
 
     // A failed run lands back here, so the reason has to be visible AND logged:
     // a silent fallback to the menu is exactly how a broken save path hides.
-    if (_status.empty()) _status = "model: " + _cfg.model;
-    lv_obj_t* foot = lv_label_create(_list ? _list : _content);
-    lv_label_set_long_mode(foot, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(foot, SCREEN_W - 2 * PAD);
+    const bool hasError = !_status.empty();
+    if (_status.empty()) _status = "Model: " + _cfg.model;
+
+    lv_obj_t* pill = lv_obj_create(_list ? _list : _content);
+    lv_obj_remove_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(pill, SCREEN_W - 2 * PAD, 22);
+    lv_obj_set_pos(pill, PAD, kMenuCount * ROW_H + 4);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(_sc.pane), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(pill, _sc.radiusRow, LV_PART_MAIN);
+    lv_obj_set_style_border_width(pill, hasError ? 1 : 0, LV_PART_MAIN);
+    lv_obj_set_style_border_color(pill, lv_color_hex(_sc.accent), LV_PART_MAIN);
+    lv_obj_set_style_pad_left(pill, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(pill, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(pill, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(pill, 0, LV_PART_MAIN);
+
+    lv_obj_t* foot = lv_label_create(pill);
+    lv_label_set_long_mode(foot, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(foot, SCREEN_W - 2 * PAD - 18, 16);
     lv_label_set_text(foot, _status.c_str());
     lv_obj_set_style_text_font(foot, ui::fontUiSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(foot, lv_color_hex(_sc.textDim), LV_PART_MAIN);
-    lv_obj_set_pos(foot, PAD, _softkeys ? (_contentH - 16) : (kMenuCount * ROW_H + 6));
+    lv_obj_set_style_text_color(foot, lv_color_hex(hasError ? _sc.text : _sc.textDim),
+                                LV_PART_MAIN);
+    lv_obj_align(foot, LV_ALIGN_LEFT_MID, 0, 0);
     std::printf("[AI] menu status: %s\n", _status.c_str());
 }
 
@@ -543,10 +605,8 @@ void AiApp::showAsk() {
 
     if (_question.empty()) _question = kAskSample;
 
-    // The Ask box grows to the content box on a profile that reserves a softkey
-    // band; the numos geometry (96 / hint at 110) is untouched.
-    const int boxH  = _softkeys ? (_contentH - 26) : 96;
-    const int hintY = _softkeys ? (_contentH - 15) : 110;
+    const int boxH  = _softkeys ? (_contentH - 24) : 98;
+    const int hintY = _softkeys ? (_contentH - 14) : 112;
 
     lv_obj_t* box = lv_obj_create(_content);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
@@ -557,54 +617,102 @@ void AiApp::showAsk() {
     lv_obj_set_style_border_color(box, lv_color_hex(_sc.accent), LV_PART_MAIN);
     lv_obj_set_style_bg_color(box, lv_color_hex(_sc.pane), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(box, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(box, 8, LV_PART_MAIN);
+
+    lv_obj_t* promptTag = lv_label_create(box);
+    lv_label_set_text(promptTag, "PROMPT");
+    lv_obj_set_style_text_font(promptTag, ui::fontUiXSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(promptTag, lv_color_hex(_sc.accent), LV_PART_MAIN);
+    lv_obj_set_pos(promptTag, 0, 0);
 
     lv_obj_t* lab = lv_label_create(box);
     lv_label_set_long_mode(lab, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(lab, SCREEN_W - 4 * PAD);
+    lv_obj_set_width(lab, SCREEN_W - 2 * PAD - 18);
     lv_label_set_text(lab, _question.c_str());
     lv_obj_set_style_text_font(lab, ui::fontUi(), LV_PART_MAIN);
     lv_obj_set_style_text_color(lab, lv_color_hex(_sc.text), LV_PART_MAIN);
+    lv_obj_set_pos(lab, 0, 14);
 
-    lv_obj_t* hint = lv_label_create(_content);
-    lv_label_set_text(hint, "EXE send   DEL rub out   AC back");
-    lv_obj_set_style_text_font(hint, ui::fontUiSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(hint, lv_color_hex(_sc.textDim), LV_PART_MAIN);
-    lv_obj_set_pos(hint, PAD, hintY);
+    if (!_softkeys) {
+        lv_obj_t* hint = lv_label_create(_content);
+        lv_label_set_text(hint, "EXE send   DEL erase   AC back");
+        lv_obj_set_style_text_font(hint, ui::fontUiSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(hint, lv_color_hex(_sc.textDim), LV_PART_MAIN);
+        lv_obj_set_pos(hint, PAD, hintY);
+    }
+}
+
+std::string AiApp::pickCaptureFixture() const {
+    if (_files.empty()) return std::string();
+    for (const std::string& f : _files) {
+        if (f == "capture.jpg") return f;
+    }
+    return _files.front();
 }
 
 void AiApp::showCapture() {
     _view  = Screen::Capture;
     _focus = 0;
+    _files = ai::listFiles(_cfg.promptsDir, ".jpg");
+
+    const std::string fixture = pickCaptureFixture();
+    if (!fixture.empty()) {
+        std::printf("[AI] capture auto-sending fixture: %s\n", fixture.c_str());
+        startRun(fixture);
+        return;
+    }
+
     buildChrome();
     setTitle("AI  Capture");
 
-    _files = ai::listFiles(_cfg.promptsDir, ".jpg");
-    if (_files.empty()) {
-        lv_obj_t* lab = lv_label_create(_content);
-        lv_label_set_text(lab, "No images in the prompts folder.");
-        lv_obj_set_style_text_color(lab, lv_color_hex(_sc.textDim), LV_PART_MAIN);
-        lv_obj_set_style_text_font(lab, ui::fontUi(), LV_PART_MAIN);
-        lv_obj_set_pos(lab, PAD, PAD);
-        return;
-    }
-    beginList();
-    for (int i = 0; i < static_cast<int>(_files.size()); ++i)
-        addRow(_files[static_cast<size_t>(i)].c_str(), i, i == 0);
+    lv_obj_t* card = lv_obj_create(_content);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(card, SCREEN_W - 2 * PAD, 76);
+    lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_radius(card, _sc.radiusPane, LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, _sc.borderWidth, LV_PART_MAIN);
+    lv_obj_set_style_border_color(card, lv_color_hex(_sc.accent), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, lv_color_hex(_sc.pane), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
+
+    lv_obj_t* lab = lv_label_create(card);
+    lv_label_set_long_mode(lab, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(lab, SCREEN_W - 2 * PAD - 24);
+    lv_label_set_text(lab, "No capture image found.\nAdd capture.jpg to /ai/prompts.");
+    lv_obj_set_style_text_color(lab, lv_color_hex(_sc.textDim), LV_PART_MAIN);
+    lv_obj_set_style_text_font(lab, ui::fontUi(), LV_PART_MAIN);
+    lv_obj_align(lab, LV_ALIGN_CENTER, 0, 0);
 }
 
 void AiApp::showStreaming() {
     _view = Screen::Streaming;
+    _streamReceiving = false;
     buildChrome();
-    setTitle("AI  asking...");
+    setTitle(_image.empty() ? "AI  Thinking" : "AI  Capture");
 
-    _live = lv_label_create(_content);
-    lv_label_set_long_mode(_live, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(_live, SCREEN_W - 2 * PAD);
-    lv_obj_set_pos(_live, PAD, PAD);
-    lv_obj_set_style_text_font(_live, ui::fontUi(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(_live, lv_color_hex(_sc.text), LV_PART_MAIN);
-    lv_label_set_text(_live, "\u2026");
+    _loadingSpinner = lv_spinner_create(_content);
+    lv_spinner_set_anim_params(_loadingSpinner, 1000, 200);
+    lv_obj_set_size(_loadingSpinner, 36, 36);
+    lv_obj_align(_loadingSpinner, LV_ALIGN_CENTER, 0, -22);
+    lv_obj_set_style_arc_color(_loadingSpinner, lv_color_hex(_sc.accent), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(_loadingSpinner, lv_color_hex(_sc.pane), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(_loadingSpinner, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(_loadingSpinner, 4, LV_PART_MAIN);
+
+    _loadingLabel = lv_label_create(_content);
+    lv_label_set_text(_loadingLabel,
+                      _image.empty() ? "Thinking..." : "Analyzing image...");
+    lv_obj_set_style_text_font(_loadingLabel, ui::fontUi(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(_loadingLabel, lv_color_hex(_sc.text), LV_PART_MAIN);
+    lv_obj_align(_loadingLabel, LV_ALIGN_CENTER, 0, 12);
+
+    _loadingSub = lv_label_create(_content);
+    lv_label_set_text(_loadingSub, _softkeys ? "Formatting response..."
+                                             : "AC cancel");
+    lv_obj_set_style_text_font(_loadingSub, ui::fontUiSmall(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(_loadingSub, lv_color_hex(_sc.textDim), LV_PART_MAIN);
+    lv_obj_align(_loadingSub, LV_ALIGN_CENTER, 0, 32);
 }
 
 void AiApp::showResult() {
@@ -1187,7 +1295,10 @@ void AiApp::pumpRun() {
 
     const bool more = _session.pump();
 
-    if (_live) lv_label_set_text(_live, _session.liveText().c_str());
+    if (!_streamReceiving && !_session.liveText().empty()) {
+        _streamReceiving = true;
+        if (_loadingSub) lv_label_set_text(_loadingSub, "Receiving response...");
+    }
 
     if (!more) {
         std::string path;

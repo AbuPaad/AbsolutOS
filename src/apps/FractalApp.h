@@ -122,7 +122,9 @@ private:
     bool _transitionBusy = false;
 
     // Dual-core FreeRTOS rendering variables
+#ifdef ARDUINO
     TaskHandle_t _renderTaskHandle = nullptr;
+#endif
     volatile bool _renderRequested = false;
     volatile bool _renderComplete  = false;
     volatile bool _abortRequested  = false;

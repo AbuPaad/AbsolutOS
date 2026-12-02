@@ -23,13 +23,15 @@
 #include "../ui/ThemeManager.h"
 #include "../pico8/NumosHost.h"
 #include "../games/BuiltinRoms.h"
-#include "../ui/games/GamesIcons.h"
+#include "../net/Wifi.h"
+#include "ui/games/GameArt.h"
 
 using numos::emulation::GameBoyCore;
 using numos::emulation::GbButton;
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #ifndef ARDUINO
@@ -37,6 +39,7 @@ using numos::emulation::GbButton;
   #include "hal/FileSystem.h"
 #else
   #include <LittleFS.h>
+  #include <esp_heap_caps.h>
 #endif
 
 namespace {
@@ -49,11 +52,6 @@ constexpr int kPlayX = 82;
 constexpr int kPlayY = 0;
 constexpr int kPlayW = 156;
 constexpr int kPlayH = 156;
-
-constexpr int kHomeTileW = 94;
-constexpr int kHomeTileH = 132;
-constexpr int kHomeY     = 16;
-constexpr int kHomeX[3]  = { 8, 113, 218 };
 
 constexpr int kListRows   = 6;
 constexpr int kListRowH   = 23;
@@ -96,7 +94,7 @@ GamesApp::~GamesApp() { end(); }
 void GamesApp::load() {
     _exit = false;
     _screenKind = Screen::Home;
-    _tile = 1;
+    _tile = 0;                       // 0 local, 1 online, 2 settings
     _row = 0;
     _settingsIx = 0;
     _storageIx = 0;
@@ -126,6 +124,8 @@ void GamesApp::end() {
     stopCart();
     _p8buttons = 0;
     _p8img = nullptr;
+    _artDsc.data = nullptr;
+    freeArt();
     _fpsLabel = nullptr;
     _root = nullptr;
     if (_scr) {
@@ -136,6 +136,19 @@ void GamesApp::end() {
 
 void GamesApp::update() {
     if (!_scr || _screenKind != Screen::Play) return;
+    const uint32_t now = static_cast<uint32_t>(lv_tick_get());
+    if (_lastStepMs == 0) {
+        _lastStepMs = now ? now : 1u;
+    } else {
+        uint32_t dt = now - _lastStepMs;
+        _lastStepMs = now;
+        if (dt > 100u) dt = 100u;
+        _stepAccum += dt * 60u;
+        if (_stepAccum < 1000u) {
+            return;
+        }
+        _stepAccum %= 1000u;
+    }
     if (_gbReady) {
         _gb.stepFrame();
         if (_p8img) lv_obj_invalidate(_p8img);
@@ -144,14 +157,13 @@ void GamesApp::update() {
         if (_p8img) lv_obj_invalidate(_p8img);
     }
     ++_frames;
-    const uint32_t now = static_cast<uint32_t>(lv_tick_get());
     if (now - _lastFpsMs >= 1000u) {
-        _fps = _frames;          // one GameLoop pass per frame at this stage
+        _fps = _frames;          // 60 Hz paced GameLoop
         _frames = 0;
         _lastFpsMs = now;
         if (_fpsLabel) {
             char buf[24];
-            std::snprintf(buf, sizeof(buf), "%u fps", static_cast<unsigned>(_fps));
+            std::snprintf(buf, sizeof(buf), "%u FPS", static_cast<unsigned>(_fps));
             lv_label_set_text(_fpsLabel, buf);
         }
     }
@@ -243,16 +255,6 @@ lv_obj_t* GamesApp::text(lv_obj_t* parent, int x, int y, int w, const char* s,
     return l;
 }
 
-lv_obj_t* GamesApp::icon(lv_obj_t* parent, const lv_image_dsc_t* src, int size, uint32_t colour) {
-    lv_obj_t* img = lv_image_create(parent);
-    lv_image_set_src(img, src);
-    // Source art is 64x64 native (owner-supplied): 256 = 1:1.
-    lv_image_set_scale(img, static_cast<uint32_t>(256 * size / 64));
-    lv_obj_set_style_image_recolor(img, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, LV_PART_MAIN);
-    return img;
-}
-
 void GamesApp::header(const char* left, const char* right, uint32_t leftColour) {
     const ui::AppColours c = surf();
     panel(_root, 0, 0, kCanvasW, 14, c.pane, 0, 0, true);
@@ -326,6 +328,8 @@ void GamesApp::stopCart() {
     _p8row = -1;
     _gbRow = -1;
     _gbReady = false;
+    _lastStepMs = 0;
+    _stepAccum = 0;
 }
 
 void GamesApp::startCartIfNeeded() {
@@ -379,14 +383,23 @@ void GamesApp::startCartIfNeeded() {
 void GamesApp::buildHome() {
     const ui::AppColours c = surf();
 
-    // Icons only: no heading, no counts, no labels. The three marks carry it.
-    const lv_image_dsc_t* kIcons[3] = { &ic_globe, &ic_folder, &ic_more };
+    // A plain text menu in the AI app's list shape: one 24 px row per action,
+    // label centred vertically, the accent bar and a filled band on focus.
+    // No tiles, no icons.
+    static const char* kItems[3] = { "Local library", "Online", "Settings" };
     for (int i = 0; i < 3; ++i) {
         const bool on = (_tile == i);
-        lv_obj_t* t = panel(_root, kHomeX[i], kHomeY, kHomeTileW, kHomeTileH,
-                            on ? c.rowFocus : c.pane, on ? c.accent : c.row, 3);
-        lv_obj_t* ic = icon(t, kIcons[i], 64, on ? c.title : c.textDim);
-        lv_obj_set_pos(ic, (kHomeTileW - 64) / 2, (kHomeTileH - 64) / 2);
+        const int y = 4 + i * 26;
+        lv_obj_t* row = panel(_root, 4, y, 312, 24, c.rowFocus, 0, 3, on);
+        if (on) panel(_root, 4, y, 3, 24, c.accent, 0, 0, true);
+
+        lv_obj_t* lab = lv_label_create(row);
+        lv_label_set_long_mode(lab, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(lab, 288);
+        lv_obj_set_style_text_font(lab, ui::fontUiSmall(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(lab, lv_color_hex(on ? c.title : c.text), LV_PART_MAIN);
+        lv_label_set_text(lab, kItems[i]);
+        lv_obj_align(lab, LV_ALIGN_LEFT_MID, 12, 0);
     }
 }
 
@@ -433,24 +446,77 @@ void GamesApp::buildList() {
         panel(_root, rowsW, thumbY, 2, thumbH, c.accent, 0, 0, true);
     }
 
-    // Right column: artwork at the top, every detail stacked underneath it.
-    const Item& cur = _items[static_cast<size_t>(_row)];
-    const int artW = 108, artX = 198, artY = 4;
-    panel(_root, artX, artY, artW, artW, c.bg, c.row, 2, true);
-    char glyph[3] = { cur.gb ? 'G' : 'P', cur.gb ? 'B' : '8', 0 };
-    text(_root, artX + artW / 2 - 10, artY + artW / 2 - 8, 30, glyph, c.accent, ui::fontDisplay());
+    // Right column: the art at its native size, platform under it. Size and
+    // path were noise on a 156 px canvas.
+    Item& cur = _items[static_cast<size_t>(_row)];
+    const int artW = 128, artX = 190, artY = 2;
+    panel(_root, artX, artY, artW, artW, c.bg, 0, 2, true);
+    ensureArt(cur);
+    if (_artValid && _artBuf) {
+        _artDsc.header.magic  = LV_IMAGE_HEADER_MAGIC;
+        _artDsc.header.cf     = LV_COLOR_FORMAT_RGB565;
+        _artDsc.header.flags  = 0;
+        _artDsc.header.w      = numos::games::kArtW;
+        _artDsc.header.h      = numos::games::kArtH;
+        _artDsc.header.stride = numos::games::kArtW * 2;
+        _artDsc.data_size     = numos::games::kArtBytes;
+        _artDsc.data          = reinterpret_cast<const uint8_t*>(_artBuf);
+        lv_obj_t* art = lv_image_create(_root);
+        lv_image_set_src(art, &_artDsc);
+        // 1:1. A .p8.png label is already 128x128, so any LVGL rescale is a
+        // nearest-neighbour drop that reads as corrupted pixel art.
+        lv_image_set_scale(art, 256);
+        lv_obj_set_pos(art, artX, artY);
+    } else {
+        char glyph[3] = { cur.gb ? 'G' : 'P', cur.gb ? 'B' : '8', 0 };
+        text(_root, artX + artW / 2 - 10, artY + artW / 2 - 8, 30, glyph, c.accent, ui::fontDisplay());
+    }
 
-    char sizeBuf[24];
-    fmtBytes(cur.bytes, sizeBuf, sizeof(sizeBuf));
-    int y = artY + artW + 4;
-    text(_root, artX, y, artW, sizeBuf, c.text, ui::fontUiSmall()); y += 14;
-    text(_root, artX, y, artW, cur.gb ? "Game Boy" : "PICO-8", c.accent, ui::fontUiXSmall()); y += 12;
+    text(_root, artX, artY + artW + 4, artW, cur.gb ? "Game Boy" : "PICO-8",
+         c.accent, ui::fontUiSmall());
 
-    // Path of the file, still under the art: the only per-item detail the row
-    // model carries today.
-    text(_root, artX, y, artW, cur.gb ? "/roms/gb" : "/roms/pico8",
-         c.textDim, ui::fontUiXSmall());
+}
 
+// ═══════════════════════════════════════════════════════════════════════════
+// List art
+// ═══════════════════════════════════════════════════════════════════════════
+
+void GamesApp::freeArt() {
+    if (_artBuf) {
+#if defined(ARDUINO)
+        heap_caps_free(_artBuf);
+#else
+        std::free(_artBuf);
+#endif
+        _artBuf = nullptr;
+    }
+    _artValid = false;
+    _artPath.clear();
+}
+
+void GamesApp::ensureArt(Item& it) {
+    if (_artPath == it.path && _artBuf) return;
+    if (!_artBuf) {
+#if defined(ARDUINO)
+        _artBuf = static_cast<uint16_t*>(
+            heap_caps_malloc(numos::games::kArtBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#else
+        _artBuf = static_cast<uint16_t*>(std::malloc(numos::games::kArtBytes));
+#endif
+        if (!_artBuf) return;
+    }
+    _artPath  = it.path;
+    _artValid = numos::games::decodeCartArt(it.path, it.gb, _artBuf);
+
+    // A Game Boy ROM carries no art and had no sidecar: try the fetched cover
+    // once per item per session (pullRemoteArt is a no-op while unlinked).
+    if (!_artValid && it.gb && !it.artPulled) {
+        it.artPulled = true;
+        if (numos::games::pullRemoteArt(it.path)) {
+            _artValid = numos::games::decodeCartArt(it.path, it.gb, _artBuf);
+        }
+    }
+    std::printf("[GAMES] art: %s %s\n", _artValid ? "ok" : "none", it.path.c_str());
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -460,11 +526,32 @@ void GamesApp::buildList() {
 void GamesApp::buildPlay() {
     const ui::AppColours c = surf();
     const Item* sel = _items.empty() ? nullptr : &_items[static_cast<size_t>(_row)];
+    const bool isGb = _gbReady || (sel && sel->gb);
 
-    lv_obj_t* play = panel(_root, kPlayX, kPlayY, kPlayW, kPlayH, 0x000000, c.row, 0, true);
+    // Bezel palette: classic DMG/Pocket slate for Game Boy, deep PICO-8 navy for PICO-8.
+    const uint32_t bezelBg     = isGb ? 0x262A30u : 0x1D2B53u;
+    const uint32_t bezelBorder = isGb ? 0x454C56u : 0x29366Fu;
+    const uint32_t bezelAccent = isGb ? 0x9BBC0Fu : 0xFFEC27u;
+    const uint32_t bezelText   = isGb ? 0xE6EAF0u : 0xFFF1E8u;
+    const uint32_t bezelDim    = isGb ? 0x8C95A2u : 0x83769Cu;
+
+    // Outer bezel backdrop across the full 320x156 canvas.
+    panel(_root, 0, 0, kCanvasW, kCanvasH, bezelBg, bezelBorder, 0, true);
+
+    const int frameX = isGb ? 78 : (kPlayX - 2);
+    const int frameY = isGb ? 4  : 0;
+    const int frameW = isGb ? 164 : (kPlayW + 4);
+    const int frameH = isGb ? 148 : kPlayH;
+    panel(_root, frameX, frameY, frameW, frameH, 0x0A0C10u, bezelBorder, 4, true);
+
+    const int playX = isGb ? 80 : kPlayX;
+    const int playY = isGb ? 6  : kPlayY;
+    const int playW = isGb ? GameBoyCore::kWidth : kPlayW;
+    const int playH = isGb ? GameBoyCore::kHeight : kPlayH;
+    lv_obj_t* play = panel(_root, playX, playY, playW, playH, 0x000000, 0, 0, true);
 
     if (_gbReady) {
-        // 160x144 at 1:1, centred in the 156x156 area (GameBoyCore's own space).
+        // 160x144 at 1:1 inside the centered Game Boy bezel.
         _gbDsc.header.magic  = LV_IMAGE_HEADER_MAGIC;
         _gbDsc.header.cf     = LV_COLOR_FORMAT_RGB565;
         _gbDsc.header.flags  = 0;
@@ -477,10 +564,9 @@ void GamesApp::buildPlay() {
         _p8img = lv_image_create(play);
         lv_image_set_src(_p8img, &_gbDsc);
         lv_image_set_scale(_p8img, 256);
-        lv_obj_set_pos(_p8img, (kPlayW - GameBoyCore::kWidth) / 2,
-                              (kPlayH - GameBoyCore::kHeight) / 2);
+        lv_obj_set_pos(_p8img, 0, 0);
     } else if (_p8.ready()) {
-        // 128x128 RGB565 scaled 312/256 = 1.21875 into 156x156.
+        // 128x128 RGB565 scaled 312/256 = 1.21875 from top-left (0,0) into 156x156.
         _p8dsc.header.magic  = LV_IMAGE_HEADER_MAGIC;
         _p8dsc.header.cf     = LV_COLOR_FORMAT_RGB565;
         _p8dsc.header.flags  = 0;
@@ -492,32 +578,70 @@ void GamesApp::buildPlay() {
         _p8dsc.data          = reinterpret_cast<const uint8_t*>(numos_pico8::frame565());
         _p8img = lv_image_create(play);
         lv_image_set_src(_p8img, &_p8dsc);
+        lv_image_set_inner_align(_p8img, LV_IMAGE_ALIGN_TOP_LEFT);
+        lv_image_set_pivot(_p8img, 0, 0);
         lv_image_set_scale(_p8img, 312);
         lv_obj_set_pos(_p8img, 0, 0);
     } else {
         _p8img = nullptr;
-        text(play, 8, 52, kPlayW - 16, sel ? sel->name.c_str() : "(no cart)",
+        text(play, 8, 52, playW - 16, sel ? sel->name.c_str() : "(no cart)",
              c.textDim, ui::fontUiXSmall());
         const char* msg = _p8.error();
         if (!msg) msg = sel && sel->gb ? "GB core refused this ROM" : "PICO-8 runtime not loaded";
-        text(play, 8, 68, kPlayW - 16, msg, c.accent, ui::fontUiXSmall());
+        text(play, 8, 68, playW - 16, msg, c.accent, ui::fontUiXSmall());
     }
 
-    // Left gutter: badge and title.
-    panel(_root, 0, 0, kPlayX, kCanvasH, c.bg, 0, 0, true);
-    text(_root, 4, 4, kPlayX - 8, (sel && sel->gb) ? "GB" : "P8", c.accent, ui::fontUiSmall());
-    if (sel) text(_root, 4, 20, kPlayX - 8, sel->name.c_str(), c.text, ui::fontUiXSmall());
-    panel(_root, 4, 64, 34, 14, c.bg, c.row, 2, false);
-    text(_root, 7, 64, 30, "SAVE", c.textDim, ui::fontUiXSmall());
+    // Left bezel: console branding, LED / palette strip, and embedded box art.
+    if (sel) ensureArt(*const_cast<Item*>(sel));
+    if (isGb) {
+        panel(_root, 8, 10, 6, 6, 0xE53935u, 0xFF8A80u, 3, true); // Battery LED
+        text(_root, 18, 7, 54, "BATTERY", bezelDim, ui::fontUiXSmall());
+        text(_root, 8, 22, 64, "GAME BOY", bezelAccent, ui::fontUiSmall());
+        text(_root, 8, 37, 64, "DOT MATRIX", bezelDim, ui::fontUiXSmall());
+    } else {
+        text(_root, 8, 8, 66, "PICO-8", bezelAccent, ui::fontUiSmall());
+        text(_root, 8, 22, 66, "FANTASY", bezelDim, ui::fontUiXSmall());
+        static constexpr uint32_t kP8Pal[8] = {
+            0xFF004Du, 0xFFA300u, 0xFFEC27u, 0x00E436u,
+            0x29ADFFu, 0x83769Cu, 0xFF77A8u, 0xFFCCAAu
+        };
+        for (int i = 0; i < 8; ++i) {
+            const int px = 8 + (i % 4) * 10;
+            const int py = 36 + (i / 4) * 9;
+            panel(_root, px, py, 8, 7, kP8Pal[i], 0, 1, true);
+        }
+    }
+    if (_artValid) {
+        lv_obj_t* artBox = panel(_root, 10, 58, 56, 56, 0x0B0E14u, bezelBorder, 3, true);
+        lv_obj_t* artImg = lv_image_create(artBox);
+        lv_image_set_src(artImg, &_artDsc);
+        lv_image_set_inner_align(artImg, LV_IMAGE_ALIGN_TOP_LEFT);
+        lv_image_set_pivot(artImg, 0, 0);
+        lv_image_set_scale(artImg, 104);   // 128 * 104 / 256 = 52x52
+        lv_obj_set_pos(artImg, 2, 2);
+    } else if (sel) {
+        text(_root, 8, 66, 64, sel->name.c_str(), bezelText, ui::fontUiXSmall());
+    }
+    panel(_root, 8, 128, 38, 14, bezelBorder, bezelDim, 3, false);
+    text(_root, 12, 128, 32, "SAVE", bezelDim, ui::fontUiXSmall());
 
-    // Right gutter: frame meter and the panel numbers.
-    panel(_root, kPlayX + kPlayW, 0, kCanvasW - (kPlayX + kPlayW), kCanvasH, c.bg, 0, 0, true);
+    // Right bezel: 60 FPS cap badge, controls, and speaker grille.
+    const int rx = isGb ? 246 : (kPlayX + kPlayW + 6);
+    const int rw = kCanvasW - rx - 6;
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "%u fps", static_cast<unsigned>(_fps));
-    _fpsLabel = text(_root, kPlayX + kPlayW + 4, 4, 60, buf, c.accent, ui::fontUiSmall());
-    text(_root, kPlayX + kPlayW + 4, 20, 60, _gbReady ? "160x144" : "156x156", c.textDim, ui::fontUiXSmall());
-    text(_root, kPlayX + kPlayW + 4, 32, 60, _gbReady ? "46.1 KB" : "48.7 KB", c.textDim, ui::fontUiXSmall());
-    text(_root, kPlayX + kPlayW + 4, 44, 60, _gbReady ? "9.2 ms spi" : "9.7 ms spi", c.textDim, ui::fontUiXSmall());
+    std::snprintf(buf, sizeof(buf), "%u FPS", static_cast<unsigned>(_fps ? _fps : 60u));
+    panel(_root, rx, 10, rw, 16, bezelBorder, 0, 3, true);
+    _fpsLabel = text(_root, rx + 4, 11, rw - 8, buf, bezelAccent, ui::fontUiXSmall());
+
+    text(_root, rx, 36, rw, isGb ? "D-PAD" : "ARROWS", bezelText, ui::fontUiXSmall());
+    text(_root, rx, 48, rw, isGb ? "A / B" : "Z / X", bezelText, ui::fontUiXSmall());
+    text(_root, rx, 60, rw, "EXE: PAUSE", bezelDim, ui::fontUiXSmall());
+    text(_root, rx, 72, rw, "MODE: EXIT", bezelDim, ui::fontUiXSmall());
+
+    // Subtle handheld speaker grille slots at bottom-right.
+    for (int i = 0; i < 4; ++i) {
+        panel(_root, rx + 8 + i * 12, 124, 6, 18, 0x11141Au, bezelBorder, 3, true);
+    }
 }
 
 void GamesApp::buildPause() {
@@ -550,7 +674,9 @@ void GamesApp::buildSettings() {
 
     static const char* kLabels[4] = { "Wi-Fi", "Storage", "Keymap", "About" };
     char values[4][48];
-    std::snprintf(values[0], sizeof(values[0]), "no connection");
+    const net::WifiState ws = net::Wifi::state();
+    if (ws.connected) std::snprintf(values[0], sizeof(values[0]), "%s", ws.ssid.c_str());
+    else              std::snprintf(values[0], sizeof(values[0]), "not connected");
 #ifdef ARDUINO
     std::snprintf(values[1], sizeof(values[1]), "%s free", freeBuf);
 #else
@@ -569,7 +695,7 @@ void GamesApp::buildSettings() {
 
     if (_aboutOpen) {
         panel(_root, 4, 112, 312, 30, c.pane, c.row, 3, true);
-        text(_root, 9, 114, 302, "runtime: none (fake-08 not vendored)", c.textDim, ui::fontUiXSmall());
+        text(_root, 9, 114, 302, "runtime: fake-08 + Walnut-CGB", c.textDim, ui::fontUiXSmall());
         char l2[64];
         std::snprintf(l2, sizeof(l2), "%d items - audio: none", static_cast<int>(_items.size()));
         text(_root, 9, 126, 302, l2, c.textDim, ui::fontUiXSmall());
@@ -583,17 +709,41 @@ void GamesApp::buildSettings() {
 
 void GamesApp::buildWifi() {
     const ui::AppColours c = surf();
-    header("WI-FI - NO CONNECTION", "0 saved", c.textDim);
+    const net::WifiState ws = net::Wifi::state();
+    const int n = static_cast<int>(net::Wifi::networkCount());
+    if (_wifiIx >= n) _wifiIx = n - 1;
+    if (_wifiIx < 0) _wifiIx = 0;
 
-    panel(_root, 4, 16, 312, 30, c.pane, c.row, 3, true);
-    text(_root, 12, 24, 150, "Web portal", c.text, ui::fontUiSmall());
-    text(_root, 240, 24, 70, "OFF", c.textDim, ui::fontUiSmall());
+    char right[64];
+    if (ws.connected) {
+        std::snprintf(right, sizeof(right), "%s %d dBm", ws.ssid.c_str(), ws.rssi);
+    } else {
+        std::snprintf(right, sizeof(right), "offline");
+    }
+    header("WI-FI", right, ws.connected ? c.accent : c.textDim);
 
-    panel(_root, 4, 48, 312, 30, c.pane, c.row, 3, true);
-    text(_root, 12, 56, 200, "no networks saved", c.textDim, ui::fontUiSmall());
-    text(_root, 240, 56, 70, "use portal", c.textDim, ui::fontUiXSmall());
+    if (n == 0) {
+        panel(_root, 4, 20, 312, 28, c.pane, c.row, 3, true);
+        text(_root, 12, 28, 200, "no networks saved", c.textDim, ui::fontUiSmall());
+        text(_root, 240, 28, 70, "use portal", c.textDim, ui::fontUiXSmall());
+        return;
+    }
 
-
+    const int visible = n > 5 ? 5 : n;
+    for (int i = 0; i < visible; ++i) {
+        net::WifiNetwork net;
+        if (!net::Wifi::networkAt(static_cast<size_t>(i), net)) break;
+        const bool on = (_wifiIx == i);
+        const int y = 18 + i * 26;
+        if (on) {
+            panel(_root, 4, y, 312, 24, c.rowFocus, 0, 3, true);
+            panel(_root, 4, y, 3, 24, c.accent, 0, 0, true);
+        }
+        char label[64];
+        std::snprintf(label, sizeof(label), "%s%s", net.ssid.c_str(),
+                      (ws.connected && ws.ssid == net.ssid) ? "  (connected)" : "");
+        text(_root, 12, y + 4, 288, label, on ? c.title : c.text, ui::fontUiSmall());
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -675,8 +825,8 @@ void GamesApp::buildKeymap() {
         { "1", "2", "3", "+", "+/-", "0", ".", "ENTER" },
     };
     static const char* kMapped[6][8] = {
-        { "", "", "pause", "", "", "", "", "" },
-        { "", "X", "O", "", "left", "up", "down", "right" },
+        { "start", "select", "", "", "", "", "", "" },
+        { "", "B", "A", "", "left", "up", "down", "right" },
         { "", "", "", "", "", "", "", "" },
         { "", "", "", "", "", "", "", "" },
         { "", "", "", "", "", "", "", "" },
@@ -721,8 +871,8 @@ void GamesApp::handleKey(const KeyEvent& ev) {
             case KeyCode::DOWN:  b = GbButton::Down;   break;
             case KeyCode::DEL:   b = GbButton::A;      break;
             case KeyCode::AC:    b = GbButton::B;      break;
-            case KeyCode::SHIFT: b = GbButton::Select; break;
-            case KeyCode::ALPHA: b = GbButton::Start;  break;
+            case KeyCode::SHIFT: b = GbButton::Start;  break;
+            case KeyCode::ALPHA: b = GbButton::Select; break;
             default: mapped = false; break;
         }
         if (mapped) {
@@ -756,10 +906,10 @@ void GamesApp::handleKey(const KeyEvent& ev) {
 
     switch (_screenKind) {
         case Screen::Home:
-            if (ev.code == KeyCode::LEFT)  { _tile = (_tile + 2) % 3; rebuild(); return; }
-            if (ev.code == KeyCode::RIGHT) { _tile = (_tile + 1) % 3; rebuild(); return; }
+            if (ev.code == KeyCode::UP)   { _tile = (_tile + 2) % 3; rebuild(); return; }
+            if (ev.code == KeyCode::DOWN) { _tile = (_tile + 1) % 3; rebuild(); return; }
             if (ev.code == KeyCode::ENTER || ev.code == KeyCode::EXE) {
-                if (_tile == 1)      _screenKind = Screen::List;
+                if (_tile == 0)      _screenKind = Screen::List;
                 else if (_tile == 2) _screenKind = Screen::Settings;
                 else                 _screenKind = Screen::Wifi;   // online gate
                 rebuild();
@@ -818,9 +968,24 @@ void GamesApp::handleKey(const KeyEvent& ev) {
             if (ev.code == KeyCode::AC || ev.code == KeyCode::BACK) { _screenKind = Screen::Home; rebuild(); return; }
             return;
 
-        case Screen::Wifi:
-            if (ev.code == KeyCode::AC || ev.code == KeyCode::EXE || ev.code == KeyCode::BACK) { _screenKind = Screen::Home; rebuild(); return; }
+        case Screen::Wifi: {
+            const int n = static_cast<int>(net::Wifi::networkCount());
+            if (ev.code == KeyCode::UP && _wifiIx > 0) { --_wifiIx; rebuild(); return; }
+            if (ev.code == KeyCode::DOWN && _wifiIx + 1 < n) { ++_wifiIx; rebuild(); return; }
+            if ((ev.code == KeyCode::ENTER || ev.code == KeyCode::EXE) && n > 0) {
+                net::WifiNetwork net;
+                if (net::Wifi::networkAt(static_cast<size_t>(_wifiIx), net)) {
+                    // Saved networks carry their password; a join is the pair,
+                    // never Wifi::disconnect(true) (that clears the whole list).
+                    std::printf("[GAMES] wifi: joining %s\n", net.ssid.c_str());
+                    net::Wifi::connectAsync(net.ssid, net.pass);
+                }
+                rebuild();
+                return;
+            }
+            if (ev.code == KeyCode::AC || ev.code == KeyCode::BACK) { _screenKind = Screen::Home; rebuild(); return; }
             return;
+        }
 
         case Screen::Storage: {
             const int n = count;

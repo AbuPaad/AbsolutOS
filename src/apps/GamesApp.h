@@ -61,6 +61,7 @@ private:
         std::string path;       ///< "/roms/pico8/x.p8.png"
         uint32_t    bytes = 0;
         bool        gb    = false;
+        bool        artPulled = false;   ///< a remote cover fetch was attempted
     };
 
     // ── construction ──
@@ -80,7 +81,6 @@ private:
                     uint32_t border, int radius = 0, bool filled = true);
     lv_obj_t* text(lv_obj_t* parent, int x, int y, int w, const char* s,
                    uint32_t colour, const lv_font_t* font);
-    lv_obj_t* icon(lv_obj_t* parent, const lv_image_dsc_t* src, int size, uint32_t colour);
     void      header(const char* left, const char* right, uint32_t leftColour);
 
     // ── data ──
@@ -94,6 +94,7 @@ private:
     int     _row        = 0;
     int     _settingsIx = 0;
     int     _storageIx  = 0;
+    int     _wifiIx     = 0;
     int     _storageArm = -1;
     int     _pauseIx    = 0;
     bool    _exit       = false;
@@ -102,8 +103,18 @@ private:
     uint32_t _frames    = 0;
     uint32_t _fps       = 0;
     uint32_t _lastFpsMs = 0;
+    uint32_t _lastStepMs = 0;
+    uint32_t _stepAccum  = 0;
 
     std::vector<Item> _items;
+
+    // List art: one decoded 128x128 RGB565 tile for the focused row.
+    uint16_t*       _artBuf  = nullptr;
+    std::string     _artPath;
+    bool            _artValid = false;
+    lv_image_dsc_t  _artDsc{};
+    void            ensureArt(Item& it);
+    void            freeArt();
 
     lv_obj_t* _scr  = nullptr;
     lv_obj_t* _root = nullptr;

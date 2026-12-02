@@ -614,7 +614,9 @@ bool FractalApp::performEnterModuleTransition(int moduleIndex) {
 
     if (!startRenderTask()) {
         // Fallback to synchronous render path if task creation fails.
+#ifdef ARDUINO
         _renderTaskHandle = nullptr;
+#endif
     }
 
     _renderRequested = false;
@@ -749,7 +751,11 @@ void FractalApp::renderFractal() {
         0,
         CANVAS_H,
         nullptr,
+#ifdef ARDUINO
         2,
+#else
+        1,
+#endif
         true,
         _juliaCRe,
         _juliaCIm,
