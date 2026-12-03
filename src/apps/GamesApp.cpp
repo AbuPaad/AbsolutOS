@@ -581,6 +581,7 @@ void GamesApp::buildPlay() {
         lv_image_set_inner_align(_p8img, LV_IMAGE_ALIGN_TOP_LEFT);
         lv_image_set_pivot(_p8img, 0, 0);
         lv_image_set_scale(_p8img, 312);
+        lv_image_set_antialias(_p8img, false);
         lv_obj_set_pos(_p8img, 0, 0);
     } else {
         _p8img = nullptr;

@@ -43,6 +43,7 @@
 #include "../math/cas/SymExprToAST.h"
 #include "../ui/MathTypography.h"
 #include "../ui/ThemeFonts.h"   // theme font ladder (no font face in app code)
+#include "../ui/casio/casio_strip_data.h"
 #include "../utils/HwUxProbe.h"
 #ifdef NATIVE_SIM
   #include <cstdio>
@@ -74,7 +75,7 @@ static constexpr int CASIO_STRIP_Y = 2;    // strip label top
 static constexpr int CASIO_IN_Y    = 30;   // input band top
 static constexpr int CASIO_IN_H    = 34;   // 30..63
 static constexpr int CASIO_RES_Y   = 86;   // result band top
-static constexpr int CASIO_RES_H   = 58;   // 86..143
+static constexpr int CASIO_RES_H   = 70;   // 86..155 (CASIO_RES_BOT = 156)
 
 // Casio strip right corner: "Math" + the history hint, both on the TOP edge (the
 // mockup puts them in the corner, not at the vertical middle). The hint is the
@@ -159,6 +160,8 @@ void CalculationApp::end() {
         _resultTextLabel = nullptr;   // child of _screen, deleted with it
         _casioModeLabel  = nullptr;   // child of _screen, deleted with it
         _casioRightLabel = nullptr;   // child of _screen, deleted with it
+        _casioHistArrow  = nullptr;   // child of _screen, deleted with it
+        _casioStripImg   = nullptr;   // child of _screen, deleted with it
     }
     _structuredResult.reset();
 
@@ -281,65 +284,63 @@ void CalculationApp::createUI() {
 //   far right  "Math" + history arrow (↑ / ↓), read-only view of history state
 // ════════════════════════════════════════════════════════════════════════════
 
+static uint16_t s_casioStripBuf[CASIO_STRIP_W * CASIO_STRIP_H];
+static lv_image_dsc_t s_casioStripDsc = {};
+
+static inline uint16_t casioRgb888to565(uint32_t rgb) {
+    uint16_t r = (rgb >> 16) & 0xFF;
+    uint16_t g = (rgb >> 8)  & 0xFF;
+    uint16_t b =  rgb        & 0xFF;
+    return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+static void blitCasioInd(CasioStripInd ind, uint16_t ink565) {
+    const casio_strip_rect_t r = kCasioStripRects[ind];
+    for (uint16_t y = 0; y < CASIO_STRIP_H; ++y) {
+        const uint8_t* rowBits = kCasioStripBits + y * CASIO_STRIP_STRIDE;
+        uint16_t* dst = s_casioStripBuf + y * CASIO_STRIP_W;
+        for (uint16_t x = r.x; x < r.x + r.w && x < CASIO_STRIP_W; ++x) {
+            if (rowBits[x >> 3] & (0x80 >> (x & 7))) {
+                dst[x] = ink565;
+            }
+        }
+    }
+}
+
 void CalculationApp::buildCasioStrip() {
-    const ui::Theme& th = ui::ThemeManager::instance().current();
-    const lv_font_t* font = ui::fontUi();   // theme face (no literal face here)
+    s_casioStripDsc = lv_image_dsc_t{};
+    s_casioStripDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    s_casioStripDsc.header.cf    = LV_COLOR_FORMAT_RGB565;
+    s_casioStripDsc.header.w     = CASIO_STRIP_W;
+    s_casioStripDsc.header.h     = CASIO_STRIP_H;
+    s_casioStripDsc.data_size    = sizeof(s_casioStripBuf);
+    s_casioStripDsc.data         = reinterpret_cast<const uint8_t*>(s_casioStripBuf);
 
-    _casioModeLabel = lv_label_create(_screen);
-    lv_obj_set_style_text_font(_casioModeLabel, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(_casioModeLabel, lv_color_hex(th.text), LV_PART_MAIN);
-    lv_obj_set_style_text_opa(_casioModeLabel, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_pos(_casioModeLabel, 6, CASIO_STRIP_Y);
-
-    _casioRightLabel = lv_label_create(_screen);
-    lv_obj_set_style_text_font(_casioRightLabel, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(_casioRightLabel, lv_color_hex(th.text), LV_PART_MAIN);
-    lv_obj_set_style_text_opa(_casioRightLabel, LV_OPA_COVER, LV_PART_MAIN);
-
-    // The history hint is the theme face's OWN arrow glyph (U+2191/U+2193) on the
-    // strip's text line, top-right corner — same ink and same line as "Math" beside
-    // it, one rung down: the 18 pt arrow is 15x15 and reads as a banner next to the
-    // strip's own labels, while the 12 pt rung is 10x10 (the smallest rung the font
-    // ladder exposes). The generated bitmap masks are no longer used anywhere.
-    _casioHistArrow = lv_label_create(_screen);
-    lv_obj_set_style_text_font(_casioHistArrow, ui::fontUiSmall(), LV_PART_MAIN);
-    lv_obj_set_style_text_color(_casioHistArrow, lv_color_hex(th.text), LV_PART_MAIN);
-    lv_obj_set_style_text_opa(_casioHistArrow, LV_OPA_COVER, LV_PART_MAIN);
-    lv_label_set_text(_casioHistArrow, "\xE2\x86\x91");   // ↑ (down state swaps it)
-    lv_obj_align(_casioHistArrow, LV_ALIGN_TOP_RIGHT, -CASIO_STRIP_R_PAD, CASIO_STRIP_Y);
-
-    // "Math" is placed to the LEFT of the hint by the glyph's own width (an arrow
-    // is a glyph now, not the 20 px mask), so the pair stays glued together.
-    lv_obj_update_layout(_casioHistArrow);
-    lv_obj_align(_casioRightLabel, LV_ALIGN_TOP_RIGHT,
-                 -(CASIO_STRIP_R_PAD + lv_obj_get_width(_casioHistArrow) + CASIO_STRIP_GAP),
-                 CASIO_STRIP_Y);
+    _casioStripImg = lv_image_create(_screen);
+    lv_image_set_src(_casioStripImg, &s_casioStripDsc);
+    lv_obj_set_pos(_casioStripImg, (320 - CASIO_STRIP_W) / 2, CASIO_STRIP_Y + 2);
 
     updateCasioStrip();
 }
 
 void CalculationApp::updateCasioStrip() {
-    if (!_casioLayout || !_casioModeLabel || !_casioRightLabel || !_casioHistArrow) return;
+    if (!_casioLayout || !_casioStripImg) return;
 
-    // Mode letter from the existing angle-mode state (d/r/g; gradians has no
-    // runtime enum today, so the mapping is d = DEG, r = RAD, g = reserved).
-    const char mode = numos::angleModeIsDeg() ? 'd' : 'r';
-    char mbuf[2] = { mode, '\0' };
-    lv_label_set_text(_casioModeLabel, mbuf);
+    const ui::Theme& th = ui::ThemeManager::instance().current();
+    const uint16_t bg565  = casioRgb888to565(th.bg);
+    const uint16_t ink565 = casioRgb888to565(th.text);
 
-    // History arrow: up when older entries exist above, down when paged back
-    // into history, none when the history is empty. The arrow is a VIEW of
-    // navigateHistory()/loadHistoryEntry() state — no second input path.
-    lv_label_set_text(_casioRightLabel, "Math");   // the hint is the arrow glyph, not glyphs in the text
-    if (_history.empty()) {
-        lv_obj_add_flag(_casioHistArrow, LV_OBJ_FLAG_HIDDEN);
-    } else if (_historyIndex < 0) {
-        lv_label_set_text(_casioHistArrow, "\xE2\x86\x91");   // ↑ older entries above
-        lv_obj_remove_flag(_casioHistArrow, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_label_set_text(_casioHistArrow, "\xE2\x86\x93");   // ↓ paged back into history
-        lv_obj_remove_flag(_casioHistArrow, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < CASIO_STRIP_W * CASIO_STRIP_H; ++i) {
+        s_casioStripBuf[i] = bg565;
     }
+
+    blitCasioInd(numos::angleModeIsDeg() ? CASIO_STRIP_D : CASIO_STRIP_R, ink565);
+    blitCasioInd(CASIO_STRIP_MATH, ink565);
+    if (!_history.empty()) {
+        blitCasioInd((_historyIndex < 0) ? CASIO_STRIP_UP : CASIO_STRIP_DOWN, ink565);
+    }
+
+    lv_obj_invalidate(_casioStripImg);
 }
 
 #ifdef NATIVE_SIM

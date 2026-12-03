@@ -30,6 +30,10 @@
 #include "../fonts/UiFonts.h"
 #include "nav/InteractionModel.h"
 
+extern "C" {
+    LV_FONT_DECLARE(casio_es_10x18);
+}
+
 namespace ui {
 
 /**
@@ -163,38 +167,38 @@ const Theme kCASIO = {
     /* layout */     Layout::Casio,
     /* interaction */ &kCasioInteraction,
 
-    /* bg            */ 0x78864E,   // #78864E
-    /* bgCanvas      */ 0x78864E,
-    /* bgPane        */ 0x78864E,
-    /* bgHeader      */ 0x78864E,
-    /* bgToolbar     */ 0x78864E,
-    /* text          */ 0x000000,   // black for now
-    /* textDim       */ 0x3E6B2F,
-    /* textOnAccent  */ 0xFFFFFF,
-    /* accent        */ 0x333A21,   // #333A21
+    /* bg            */ 0xD6E3D6,   // #d6e3d6 (casio-rea LCD glass)
+    /* bgCanvas      */ 0xD6E3D6,
+    /* bgPane        */ 0xD6E3D6,
+    /* bgHeader      */ 0xD6E3D6,
+    /* bgToolbar     */ 0xD6E3D6,
+    /* text          */ 0x313131,   // #313131 (casio-rea LCD ink)
+    /* textDim       */ 0x6B786B,
+    /* textOnAccent  */ 0xD6E3D6,
+    /* accent        */ 0x313131,   // #313131
     /* accentSecondary */ 0x1B5E20,
-    /* border        */ 0x2E5016,   // visible dark hairline (crude look)
+    /* border        */ 0x313131,   // visible dark hairline (crude look)
     /* focus         */ 0x1E88CA,
     /* focusBorder   */ 0x0B3D91,
     /* stepHighlight */ 0x0B3D91,
-    /* result        */ 0x001405,
+    /* result        */ 0x313131,
     /* danger        */ 0xB71C1C,
     /* plot[4]       */ { 0x0B3D91, 0xC62828, 0x2E7D32, 0x6A1B9A },
-    /* iconInk       */ 0x000000,   // black mark: the LCD rows are light
+    /* iconInk       */ 0x313131,   // #313131 mark: the LCD rows are light
 
     /* cornerRadius  */ 0,          // crude per doc 02
     /* borderWidth   */ 1,
     /* shadows       */ false,
     /* graphLineWidth*/ 3,          // thicker again: the fitted canvas is ~1/2 the OEM area
 
-    /* fontUi        */ &casio_math_18,  // one face everywhere (operator call 2026-10-05):
-    /* fontUiSmall   */ &casio_math_12,  // the CC-BY-SA math face replaces the retracted
-    /* fontUiXSmall  */ &casio_math_12,  // casio_ui_* UI face. Its space glyph (U+0020) is
-    /* fontDisplay   */ &casio_math_18,  // required for UI text; no 26pt rung exists, so
-    /* fontMono      */ &lv_font_unscii_8,// display collapses to 18 (mono stays unscii).
+    /* fontUi        */ &casio_es_10x18,  // casio-rea 5x9 -> 2x 10x18 dot-matrix
+    /* fontUiSmall   */ &casio_math_12,
+    /* fontUiXSmall  */ &casio_math_12,
+    /* fontDisplay   */ &casio_es_10x18,
+    /* fontMono      */ &casio_es_10x18,
 
     /* mathFonts */ {
-        &casio_math_18, &casio_math_12, &casio_math_8,
+        &casio_es_10x18, &casio_math_12, &casio_math_8,
         18, 12, 8,
     },
 

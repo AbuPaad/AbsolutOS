@@ -138,6 +138,7 @@ private:
     lv_obj_t*          _casioModeLabel = nullptr;
     lv_obj_t*          _casioRightLabel = nullptr;   ///< "Math" (input/output mode)
     lv_obj_t*          _casioHistArrow  = nullptr;   ///< history hint glyph (top-right)
+    lv_obj_t*          _casioStripImg   = nullptr;   ///< casio-rea 288x12 indicator strip
     // Last input-band geometry applied, so a keystroke that does not change it
     // issues no LVGL calls (the band is content-sized, see applyCasioInputBand).
     int16_t            _casioInBandY = -1;

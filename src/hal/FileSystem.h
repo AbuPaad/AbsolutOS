@@ -272,6 +272,9 @@ public:
     bool rename(const char* from, const char* to);
 
     /** Crea un directorio dentro de la raíz emulada. */
+#ifdef mkdir
+#undef mkdir
+#endif
     bool mkdir(const char* path);
 
     /** True si la ruta existe y es un directorio. */

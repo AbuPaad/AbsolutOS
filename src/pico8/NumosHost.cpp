@@ -131,14 +131,21 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
         g_lutReady = true;
     }
 
-    // The frame buffer is nibble-packed (two pixels per byte), and a mapped
-    // colour is masked with 0x8F exactly as the upstream SDL host does.
-    for (int y = 0; y < numos_pico8::kFrameH; ++y) {
-        for (int x = 0; x < numos_pico8::kFrameW; ++x) {
-            const uint8_t c = getPixelNibble(x, y, picoFb);
-            g_frame565[y * numos_pico8::kFrameW + x] =
-                g_lut565[screenPaletteMap[c] & 0x8F];
-        }
+    // Build the 16-entry active palette once, then unpack 2 pixels per byte
+    // (even x = low nibble, odd x = high nibble, matching nibblehelpers.cpp).
+    uint16_t pal16[16];
+    for (int i = 0; i < 16; ++i) {
+        pal16[i] = g_lut565[screenPaletteMap[i] & 0x8F];
+    }
+
+    constexpr int kByteCount = (numos_pico8::kFrameW * numos_pico8::kFrameH) / 2;
+    const uint8_t* src = picoFb;
+    uint16_t* dst = g_frame565;
+    for (int i = 0; i < kByteCount; ++i) {
+        const uint8_t b = src[i];
+        dst[0] = pal16[b & 0x0F];
+        dst[1] = pal16[b >> 4];
+        dst += 2;
     }
     g_haveFrame = true;
 }
