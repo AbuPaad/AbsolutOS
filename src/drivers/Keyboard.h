@@ -13,7 +13,7 @@
 #include "../input/ProductionKeypadScanner.h"
 #else
 // Include TCA9555 definitions for non-production build
-#include <TCA9555.h>
+#include "../lib/TCA9555/TCA9555.h"
 // ("../Config.h" above already carries KBD_I2C_SDA_PIN / KBD_I2C_SCL_PIN; the
 //  old `#include "./config.h"` here was a typo and never resolved.)
 #endif

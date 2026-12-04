@@ -43,17 +43,6 @@ struct fix32
     // does too many implicit conversions from int that we can’t mark this
     // one as explicit.
     inline fix32(int32_t x)  : m_bits(int32_t(x << 16)) {}
-
-    // Support for int / unsigned int when distinct from int32_t / uint32_t (e.g. xtensa-esp-elf).
-    template<typename T,
-             typename std::enable_if<std::is_same<T, int>::value &&
-                                     !std::is_same<T, int32_t>::value>::type *...>
-    inline fix32(T x) : m_bits(int32_t(x << 16)) {}
-
-    template<typename T,
-             typename std::enable_if<std::is_same<T, unsigned int>::value &&
-                                     !std::is_same<T, uint32_t>::value>::type *...>
-    inline explicit fix32(T x) : m_bits(int32_t(x << 16)) {}
     
     inline explicit fix32(uint16_t x) : m_bits(int32_t(x << 16)) {}
     inline explicit fix32(uint32_t x) : m_bits(int32_t(x << 16)) {}

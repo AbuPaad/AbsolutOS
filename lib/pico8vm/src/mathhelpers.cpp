@@ -11,6 +11,6 @@ float clamp (float val, float lo, float hi) {
     return (val < lo) ? lo : val;
 }
 
-float pico8_lerp(float a, float b, float t) {
+float lerp(float a, float b, float t) {
 	return (b - a) * t + a;
 }
