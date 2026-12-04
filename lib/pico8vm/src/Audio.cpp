@@ -467,9 +467,9 @@ void Audio::update_sfx_state(sfx_state& cur_sfx, z8::synth_param& new_synth,
                 float t = (float)fmod(offset, 1.0);
                 // From the documentation: "Slide to the next note and volume",
                 // but it's actually _from_ the _prev_ note and volume.
-                freq = lerp(key_to_freq((float)cur_sfx.prev_key), freq, t);
+                freq = pico8_lerp(key_to_freq((float)cur_sfx.prev_key), freq, t);
                 if (cur_sfx.prev_vol > 0.f)
-                    volume = lerp(cur_sfx.prev_vol, volume, t);
+                    volume = pico8_lerp(cur_sfx.prev_vol, volume, t);
                 break;
             }
             case FX_VIBRATO:
@@ -478,7 +478,7 @@ void Audio::update_sfx_state(sfx_state& cur_sfx, z8::synth_param& new_synth,
                 // The original code had fabs() wrapping only fmod(), producing
                 // a sawtooth modulation. Correct form: fabs(fmod(...) - 0.5).
                 float t = (float)(fabs(fmod(7.5 * offset / offset_per_second, 1.0) - 0.5) - 0.25);
-                freq = lerp(freq, freq * 1.059463094359f, t);
+                freq = pico8_lerp(freq, freq * 1.059463094359f, t);
                 break;
             }
             case FX_DROP:
@@ -740,15 +740,15 @@ void Audio::FillAudioBuffer(void *audioBuffer, size_t offset, size_t size){
                     (float)(channel_state.fade_synth.freq * inv_frames_per_second);
                 float value_fade = get_synth_sample(channel_state.fade_synth);
                 
-                value = lerp(value, value_fade, channel_state.fade);
+                value = pico8_lerp(value, value_fade, channel_state.fade);
 
                 // Also mix fade filter values
                 uint8_t fade_reverb = (channel_state.fade_synth.filters / 24) % 3;
                 uint8_t fade_dampen = (channel_state.fade_synth.filters / 72) % 3;
-                chan_reverb1_value = lerp(chan_reverb1_value, fade_reverb == 1 ? 1.0f : 0.0f, channel_state.fade);
-                chan_reverb2_value = lerp(chan_reverb2_value, fade_reverb == 2 ? 1.0f : 0.0f, channel_state.fade);
-                chan_damp1_value = lerp(chan_damp1_value, fade_dampen == 1 ? 1.0f : 0.0f, channel_state.fade);
-                chan_damp2_value = lerp(chan_damp2_value, fade_dampen == 2 ? 1.0f : 0.0f, channel_state.fade);
+                chan_reverb1_value = pico8_lerp(chan_reverb1_value, fade_reverb == 1 ? 1.0f : 0.0f, channel_state.fade);
+                chan_reverb2_value = pico8_lerp(chan_reverb2_value, fade_reverb == 2 ? 1.0f : 0.0f, channel_state.fade);
+                chan_damp1_value = pico8_lerp(chan_damp1_value, fade_dampen == 1 ? 1.0f : 0.0f, channel_state.fade);
+                chan_damp2_value = pico8_lerp(chan_damp2_value, fade_dampen == 2 ? 1.0f : 0.0f, channel_state.fade);
 
                 channel_state.fade -= (float)(130.0 * inv_frames_per_second);
             }
@@ -769,10 +769,10 @@ void Audio::FillAudioBuffer(void *audioBuffer, size_t offset, size_t size){
             ++channel_state.reverb_index;
 
             float value_damp1 = channel_state.damp1.run(value);
-            if (chan_damp1_value > 0.0f) value = lerp(value, value_damp1, chan_damp1_value);
+            if (chan_damp1_value > 0.0f) value = pico8_lerp(value, value_damp1, chan_damp1_value);
 
             float value_damp2 = channel_state.damp2.run(value);
-            if (chan_damp2_value > 0.0f) value = lerp(value, value_damp2, chan_damp2_value);
+            if (chan_damp2_value > 0.0f) value = pico8_lerp(value, value_damp2, chan_damp2_value);
 
             int16_t chan_sample = (int16_t)(32767.99f * std::clamp(value, -0.99f, 0.99f));
 
@@ -954,14 +954,14 @@ void Audio::FillMonoAudioBuffer(void *audioBuffer, size_t offset, size_t size){
                     (float)(channel_state.fade_synth.freq * inv_frames_per_second);
                 float value_fade = get_synth_sample(channel_state.fade_synth);
                 
-                value = lerp(value, value_fade, channel_state.fade);
+                value = pico8_lerp(value, value_fade, channel_state.fade);
 
                 uint8_t fade_reverb = (channel_state.fade_synth.filters / 24) % 3;
                 uint8_t fade_dampen = (channel_state.fade_synth.filters / 72) % 3;
-                chan_reverb1_value = lerp(chan_reverb1_value, fade_reverb == 1 ? 1.0f : 0.0f, channel_state.fade);
-                chan_reverb2_value = lerp(chan_reverb2_value, fade_reverb == 2 ? 1.0f : 0.0f, channel_state.fade);
-                chan_damp1_value = lerp(chan_damp1_value, fade_dampen == 1 ? 1.0f : 0.0f, channel_state.fade);
-                chan_damp2_value = lerp(chan_damp2_value, fade_dampen == 2 ? 1.0f : 0.0f, channel_state.fade);
+                chan_reverb1_value = pico8_lerp(chan_reverb1_value, fade_reverb == 1 ? 1.0f : 0.0f, channel_state.fade);
+                chan_reverb2_value = pico8_lerp(chan_reverb2_value, fade_reverb == 2 ? 1.0f : 0.0f, channel_state.fade);
+                chan_damp1_value = pico8_lerp(chan_damp1_value, fade_dampen == 1 ? 1.0f : 0.0f, channel_state.fade);
+                chan_damp2_value = pico8_lerp(chan_damp2_value, fade_dampen == 2 ? 1.0f : 0.0f, channel_state.fade);
 
                 channel_state.fade -= (float)(130.0 * inv_frames_per_second);
             }
@@ -981,10 +981,10 @@ void Audio::FillMonoAudioBuffer(void *audioBuffer, size_t offset, size_t size){
             ++channel_state.reverb_index;
 
             float value_damp1 = channel_state.damp1.run(value);
-            if (chan_damp1_value > 0.0f) value = lerp(value, value_damp1, chan_damp1_value);
+            if (chan_damp1_value > 0.0f) value = pico8_lerp(value, value_damp1, chan_damp1_value);
 
             float value_damp2 = channel_state.damp2.run(value);
-            if (chan_damp2_value > 0.0f) value = lerp(value, value_damp2, chan_damp2_value);
+            if (chan_damp2_value > 0.0f) value = pico8_lerp(value, value_damp2, chan_damp2_value);
 
             int16_t chan_sample = (int16_t)(32767.99f * std::clamp(value, -0.99f, 0.99f));
 

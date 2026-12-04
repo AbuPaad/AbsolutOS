@@ -102,12 +102,13 @@ private:
     // screens, so WIFI_ROW/UPDATE_ROW (defined relative to NUM_ITEMS below)
     // keep their meaning and every index above THEME_ROW simply shifts by one.
     static constexpr int FIT_ROW = THEME_ROW + 1;
-    // A "System Update" row is appended AFTER Wi-Fi so Wi-Fi keeps its existing
-    // index: closeWifiView() and the keymap both name WIFI_ROW explicitly.
+    // A "System Update" row is appended AFTER Wi-Fi, and "USB Mode" after that,
+    // so Wi-Fi keeps its existing relative slot and earlier indexes never shift.
     static constexpr int NUM_ITEMS =
-        (NUMOS_SETTINGS_BRIGHTNESS ? 8 : 7) + NUMOS_SETTINGS_SCREEN_FIT;
-    static constexpr int WIFI_ROW = NUM_ITEMS - 2;
-    static constexpr int UPDATE_ROW = NUM_ITEMS - 1;
+        (NUMOS_SETTINGS_BRIGHTNESS ? 9 : 8) + NUMOS_SETTINGS_SCREEN_FIT;
+    static constexpr int WIFI_ROW   = NUM_ITEMS - 3;
+    static constexpr int UPDATE_ROW = NUM_ITEMS - 2;
+    static constexpr int USB_ROW    = NUM_ITEMS - 1;
     static constexpr int SCREEN_W  = 320;
     static constexpr int SCREEN_H  = SCREEN_HEIGHT;  // canvas (Config.h)
     static constexpr int PAD       = 12;
@@ -130,7 +131,11 @@ private:
     static constexpr int UPDATE_ROWS_MAX = 4;
     static constexpr int UPDATE_LIST_H   = 32;
 
-    enum class View { Main, Wifi, Update, Fit };
+    /// The USB Mode screen: status, scope, and live command counter.
+    static constexpr int USB_ROWS_MAX = 3;
+    static constexpr int USB_LIST_H   = 29;
+
+    enum class View { Main, Wifi, Update, Fit, Usb };
 
 #if NUMOS_SETTINGS_SCREEN_FIT
 
@@ -181,6 +186,10 @@ private:
     lv_obj_t*       _updateValues[UPDATE_ROWS_MAX];
     int             _updateRowCount = 0;
 
+    lv_obj_t*       _usbRows[USB_ROWS_MAX]   = {};
+    lv_obj_t*       _usbLabels[USB_ROWS_MAX] = {};
+    lv_obj_t*       _usbValues[USB_ROWS_MAX] = {};
+
     int             _focus;
     DisplayDriver*  _display;
     numos::settings::BrightnessSettingSession _brightnessSession;
@@ -206,6 +215,11 @@ private:
     void closeUpdateView();     ///< leave: rebuilds them
     void refreshUpdateView();   ///< status + focus highlight
     void updateUpdateFocus();
+
+    // ── USB Mode screen ─────────────────────────────────────────────────────
+    void buildUsbView();        ///< enter: activates UsbFsBridge
+    void closeUsbView();        ///< leave: deactivates UsbFsBridge
+    void refreshUsbView();      ///< live transfer/command status
 
 #if NUMOS_SETTINGS_SCREEN_FIT
     // ── Screen Fit screen ───────────────────────────────────────────────────

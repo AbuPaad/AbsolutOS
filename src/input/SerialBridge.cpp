@@ -20,6 +20,7 @@
  */
 
 #include "SerialBridge.h"
+#include "../hal/UsbFsBridge.h"
 #include "NumosSerialBackend.h"
 #include "math/giac/GiacBridge.h"
 #include <ctype.h>
@@ -248,6 +249,21 @@ bool SerialBridge::pollEvent(KeyEvent &outEvent) {
 // ── Character → KeyCode mapping ──
 
 void SerialBridge::processChar(int ch) {
+    if (usb::UsbFsBridge::isActive()) {
+        static std::string usbBuf;
+        if (ch == '\r' || ch == '\n') {
+            if (!usbBuf.empty()) {
+                usb::UsbFsBridge::handleLine(usbBuf);
+                usbBuf.clear();
+            }
+            return;
+        }
+        if (ch >= 0x20 && ch <= 0x7E && usbBuf.size() < 4096) {
+            usbBuf.push_back(static_cast<char>(ch));
+        }
+        return;
+    }
+
     // Use a std::string buffer to accumulate characters until newline.
     static std::string inputBuffer;
     static unsigned long lastEnterMs = 0;

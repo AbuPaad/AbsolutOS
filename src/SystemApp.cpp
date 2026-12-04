@@ -67,7 +67,6 @@ SystemApp::SystemApp(DisplayDriver &display, Keyboard &keypad)
       _regressionApp(nullptr),
       _matricesApp(nullptr),
       _sequencesApp(nullptr),
-      _fractalApp(nullptr),
       _gamesApp(nullptr),
     _aiApp(nullptr),
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
@@ -166,7 +165,6 @@ void SystemApp::begin() {
     _regressionApp = new RegressionApp();
     _matricesApp   = new MatricesApp();
     _sequencesApp  = new SequencesApp();
-    _fractalApp   = new FractalApp();
     _gamesApp     = new GamesApp();
     // Constructed with the recents repo empty; it allocates its LVGL widgets and
     // loads the model catalog in load(), not here (boot-heap discipline above).
@@ -325,8 +323,6 @@ void SystemApp::initApps() {
     _apps.emplace_back(7,  "Sequences",    icon_Sequences);
     _apps.emplace_back(9,  "Matrices",     icon_Inference);
     _apps.emplace_back(10, "Settings",     icon_Settings);
-    // 11-18 are hidden/experimental LVGL apps 
-    _apps.emplace_back(19, "Fractals",     icon_Grapher);
     _apps.emplace_back(21, "Game Boy",     icon_Grapher);   // Walnut-CGB front-end
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     _apps.emplace_back(20, "Math Visual",  icon_Calculation);
@@ -346,7 +342,6 @@ void SystemApp::teardownModeNow(Mode mode) {
         case Mode::APP_REGRESSION:     if (_regressionApp)   _regressionApp->end();   break;
         case Mode::APP_MATRICES:       if (_matricesApp)     _matricesApp->end();     break;
         case Mode::APP_SEQUENCES:      if (_sequencesApp)    _sequencesApp->end();    break;
-        case Mode::APP_FRACTAL:        if (_fractalApp)      _fractalApp->end();      break;
         case Mode::APP_GAMES:          if (_gamesApp)        _gamesApp->end();        break;
         case Mode::APP_AI_WRAPPER:     if (_aiApp)           _aiApp->end();           break;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
@@ -451,9 +446,6 @@ void SystemApp::update() {
         // LVGL handles StatisticsApp rendering
     } else if (_mode == Mode::APP_PROBABILITY) {
         // LVGL handles ProbabilityApp rendering
-    } else if (_mode == Mode::APP_FRACTAL) {
-        // FractalApp has a small update state machine (safe transitions + render polling).
-        if (_fractalApp) _fractalApp->update();
     } else if (_mode == Mode::APP_GAMES) {
         // Frontend only: the frame meter runs while the Play screen is up.
         if (_gamesApp && _gamesApp->isActive()) _gamesApp->update();
@@ -527,7 +519,6 @@ void SystemApp::render() {
         case Mode::APP_REGRESSION:  break;  // LVGL-native — no-op
         case Mode::APP_MATRICES:    break;  // LVGL-native — no-op
         case Mode::APP_SEQUENCES:    break;    // LVGL-native — no-op
-        case Mode::APP_FRACTAL:      break;    // LVGL-native — no-op
         case Mode::APP_GAMES:        break;    // LVGL-native — no-op
         case Mode::APP_AI_WRAPPER:   break;    // LVGL-native — no-op
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
@@ -668,9 +659,6 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
     if (ev.row >= 0) {
         numos::input::InputContext context =
             numos::input::InputContext::Math;
-        if (_mode == Mode::APP_FRACTAL) {
-            context = numos::input::InputContext::Code;
-        }
         const auto resolved = numos::input::KeySemanticResolver::resolve(
             ev.code, context, ev.action);
         auto& modifierStatus = vpam::KeyboardManager::instance();
@@ -904,17 +892,6 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
                 _sequencesApp->handleKey(ev);
             }
             break;
-        // FractalApp is LVGL-native
-        case Mode::APP_FRACTAL:
-            if (ev.code == KeyCode::AC) {
-                returnToMenu();
-            } else if (_fractalApp) {
-                _fractalApp->handleKey(ev);
-                if (_fractalApp->consumeExitRequest()) {
-                    returnToMenu();
-                }
-            }
-            break;
         // GamesApp is LVGL-native. AC is a system key here (it is not a PICO-8
         // button until the runtime is linked), so only MODE/EXE leave the app.
         case Mode::APP_GAMES:
@@ -1112,11 +1089,6 @@ void SystemApp::launchApp(int id) {
         g_lvglActive = true;
         switchApp(id);
         if (_settingsApp) _settingsApp->load();
-    } else if (id == 19) {
-        // FractalApp es LVGL-native
-        g_lvglActive = true;
-        switchApp(id);
-        if (_fractalApp) _fractalApp->load();
     } else if (id == 24) {
         // GamesApp es LVGL-native (Home / List / Play)
         g_lvglActive = true;
@@ -1251,7 +1223,6 @@ void SystemApp::switchApp(int id) {
         case 7:  _mode = Mode::APP_SEQUENCES;   break;
         case 9:  _mode = Mode::APP_MATRICES;    break;
         case 10: _mode = Mode::APP_SETTINGS;    break;
-        case 19: _mode = Mode::APP_FRACTAL;    break;
         case 24: _mode = Mode::APP_GAMES;      break;
         case 23: _mode = Mode::APP_AI_WRAPPER;  break;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)

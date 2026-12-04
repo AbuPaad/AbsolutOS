@@ -29,6 +29,7 @@
 #include "../math/AngleModeRuntime.h"
 #include "../net/Portal.h"
 #include "../ui/ThemeManager.h"
+#include "../hal/UsbFsBridge.h"
 
 #include <cstdio>
 
@@ -268,6 +269,11 @@ void SettingsApp::end() {
             _updateValues[i] = nullptr;
         }
         _updateRowCount = 0;
+        for (int i = 0; i < USB_ROWS_MAX; ++i) {
+            _usbRows[i] = nullptr;
+            _usbLabels[i] = nullptr;
+            _usbValues[i] = nullptr;
+        }
     }
 }
 
@@ -281,6 +287,7 @@ void SettingsApp::load() {
     // the container is torn down on teardown, so _view has to agree with it.
     if (_view == View::Wifi) closeWifiView();
     else if (_view == View::Update) closeUpdateView();
+    else if (_view == View::Usb) closeUsbView();
 #if NUMOS_SETTINGS_SCREEN_FIT
     else if (_view == View::Fit) closeFitView(true);
 #endif
@@ -299,6 +306,7 @@ void SettingsApp::load() {
 }
 
 void SettingsApp::prepareToLeave() {
+    usb::UsbFsBridge::setActive(false);
     // The portal is transient by design: leaving Settings drops the AP and the
     // server. Portal::stop() is idempotent and, if credentials are stored, it is
     // also what hands the radio back to the STA so a freshly provisioned unit
@@ -401,6 +409,7 @@ void SettingsApp::createRows() {
         // Opens the System Update screen (GitHub Releases OTA). Appended last so
         // the Wi-Fi row above never shifts.
         "System Update",
+        "USB Mode",
     };
 
     for (int i = 0; i < NUM_ITEMS; ++i) {
@@ -576,6 +585,15 @@ void SettingsApp::updateValues() {
         }
         lv_label_set_text(_values[UPDATE_ROW], ubuf);
     }
+
+    // USB Mode row
+    if (_values[USB_ROW]) {
+        lv_label_set_text(_values[USB_ROW],
+                          usb::UsbFsBridge::isActive() ? "active" : "CDC");
+        lv_obj_set_style_text_color(_values[USB_ROW],
+                                    lv_color_hex(usb::UsbFsBridge::isActive() ? COL_VALUE_ON : COL_VALUE),
+                                    LV_PART_MAIN);
+    }
 }
 
 /**
@@ -588,7 +606,12 @@ void SettingsApp::refreshHint() {
 
     const net::PortalState ps = net::Portal::state();
 
-    if (_view == View::Wifi) {
+    if (_view == View::Usb) {
+        std::snprintf(buf, sizeof(buf),
+                      "Plug USB into PC  |  tools/usb_sync.py\nAC / LEFT = exit USB Mode");
+        lv_label_set_text(_hintLabel, buf);
+        return;
+    } else if (_view == View::Wifi) {
         // The credentials belong HERE, next to the row that raises the AP: this
         // is where the toggle is pressed, so this is where they get read. Two
         // lines, 12 px font, inside HINT_H.
@@ -932,6 +955,76 @@ void SettingsApp::closeUpdateView() {
     refreshHint();
 }
 
+void SettingsApp::buildUsbView() {
+    _view  = View::Usb;
+    _focus = 0;
+    usb::UsbFsBridge::setActive(true);
+
+    lv_obj_clean(_container);
+    for (int i = 0; i < NUM_ITEMS; ++i) {
+        _rows[i]   = nullptr;
+        _labels[i] = nullptr;
+        _values[i] = nullptr;
+    }
+    _brightnessSlider = nullptr;
+
+    for (int i = 0; i < USB_ROWS_MAX; ++i) {
+        const int y = 6 + i * (USB_LIST_H + ROW_GAP);
+
+        _usbRows[i] = lv_obj_create(_container);
+        lv_obj_set_size(_usbRows[i], SCREEN_W - 2 * PAD, USB_LIST_H);
+        lv_obj_set_pos(_usbRows[i], PAD, y);
+        lv_obj_set_style_bg_color(_usbRows[i], lv_color_hex(COL_ROW_BG), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(_usbRows[i], LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(_usbRows[i], lv_color_hex(COL_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_border_width(_usbRows[i], 1, LV_PART_MAIN);
+        lv_obj_set_style_radius(_usbRows[i], 6, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(_usbRows[i], 0, LV_PART_MAIN);
+        lv_obj_remove_flag(_usbRows[i], LV_OBJ_FLAG_SCROLLABLE);
+
+        _usbLabels[i] = lv_label_create(_usbRows[i]);
+        lv_obj_set_style_text_font(_usbLabels[i], ui::fontUi(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(_usbLabels[i], lv_color_hex(COL_TEXT), LV_PART_MAIN);
+        lv_obj_align(_usbLabels[i], LV_ALIGN_LEFT_MID, 10, 0);
+
+        _usbValues[i] = lv_label_create(_usbRows[i]);
+        lv_obj_set_style_text_font(_usbValues[i], ui::fontUiSmall(), LV_PART_MAIN);
+        lv_obj_align(_usbValues[i], LV_ALIGN_RIGHT_MID, -10, 0);
+    }
+
+    refreshUsbView();
+    refreshHint();
+}
+
+void SettingsApp::closeUsbView() {
+    usb::UsbFsBridge::setActive(false);
+    _view  = View::Main;
+    _focus = USB_ROW;
+    createRows();
+    refreshHint();
+}
+
+void SettingsApp::refreshUsbView() {
+    if (_view != View::Usb || !_usbRows[0]) return;
+
+    lv_label_set_text(_usbLabels[0], "USB CDC");
+    lv_label_set_text(_usbValues[0], "Active (115200)");
+    lv_obj_set_style_text_color(_usbValues[0], lv_color_hex(COL_VALUE_ON), LV_PART_MAIN);
+
+    lv_label_set_text(_usbLabels[1], "Scope");
+    lv_label_set_text(_usbValues[1], "LittleFS + Keys");
+    lv_obj_set_style_text_color(_usbValues[1], lv_color_hex(COL_VALUE), LV_PART_MAIN);
+
+    char cbuf[64];
+    std::snprintf(cbuf, sizeof(cbuf), "%u - %s",
+                  static_cast<unsigned>(usb::UsbFsBridge::commandCount()),
+                  usb::UsbFsBridge::lastCommand());
+    lv_label_set_text(_usbLabels[2], "Activity");
+    lv_label_set_text(_usbValues[2], cbuf);
+    lv_obj_set_style_text_color(_usbValues[2], lv_color_hex(COL_VALUE), LV_PART_MAIN);
+    lv_obj_invalidate(_screen);
+}
+
 void SettingsApp::updateUpdateFocus() {
     for (int i = 0; i < _updateRowCount; ++i) {
         if (!_updateRows[i]) continue;
@@ -1187,14 +1280,18 @@ void SettingsApp::update() {
     const uint32_t now = lv_tick_get();
     // The update screen shows byte progress, so it refreshes faster than the
     // once-a-second status poll the other screens need.
-    const uint32_t period = (_view == View::Update) ? 250u : 1000u;
+    const uint32_t period =
+        (_view == View::Update || _view == View::Usb) ? 250u : 1000u;
     if ((now - _lastPollMs) < period) return;
     _lastPollMs = now;
 
     // Both the portal's state and the Wi-Fi association change with no user
     // input (the AP comes up, the STA lands, a scan completes), so the screen
     // catches up by itself. LVGL is only ever touched from here, on the loop task.
-    if (_view == View::Wifi) {
+    if (_view == View::Usb) {
+        refreshUsbView();
+        refreshHint();
+    } else if (_view == View::Wifi) {
         refreshWifiView();
         refreshHint();   // the AP's station count/error text moves while it runs
     } else if (_view == View::Update) {
@@ -1296,6 +1393,9 @@ void SettingsApp::toggleCurrent() {
         case UPDATE_ROW:  // opens the System Update screen
             buildUpdateView();
             return;
+        case USB_ROW:     // opens the USB Mode screen (LittleFS + config + keys)
+            buildUsbView();
+            return;
     }
 
     updateValues();
@@ -1316,6 +1416,15 @@ void SettingsApp::toggleCurrent() {
 
 void SettingsApp::handleKey(const KeyEvent& ev) {
     if (ev.action != KeyAction::PRESS && ev.action != KeyAction::REPEAT) return;
+
+    // ── the USB Mode screen has its own keymap ──────────────────────────────
+    if (_view == View::Usb) {
+        if (ev.code == KeyCode::LEFT || ev.code == KeyCode::AC ||
+            ev.code == KeyCode::EXE) {
+            closeUsbView();
+        }
+        return;
+    }
 
     // ── the Wi-Fi screen has its own keymap ─────────────────────────────────
     if (_view == View::Wifi) {

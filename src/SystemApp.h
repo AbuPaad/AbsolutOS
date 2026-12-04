@@ -51,7 +51,6 @@
 #include "apps/RegressionApp.h"
 #include "apps/MatricesApp.h"
 #include "apps/SequencesApp.h"
-#include "apps/FractalApp.h"
 #include "apps/GamesApp.h"          // Games front-end (Home / List / Play)
 #include "apps/AiApp.h"             // AI wrapper (ask / capture / answer, mdrender)
 #if defined(NUMOS_MATH_VISUAL_VERIFY)
@@ -80,7 +79,6 @@ enum class Mode : uint8_t {
     APP_MATRICES,      // Matrix algebra (LVGL-native)
     APP_REGRESSION,    // Regression analysis (LVGL-native)
     APP_SEQUENCES,     // Sequences & series
-    APP_FRACTAL,         // Mandelbrot Fractal Explorer
     APP_GAMES,           // Games front-end: Home / List / Play (LVGL-native)
     APP_AI_WRAPPER,      // AI wrapper: ask / capture / recent answers / settings
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
@@ -145,7 +143,6 @@ private:
     RegressionApp*  _regressionApp;
     MatricesApp*    _matricesApp;
     SequencesApp*   _sequencesApp;
-    FractalApp*        _fractalApp;
     GamesApp*          _gamesApp;
     AiApp*             _aiApp;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)

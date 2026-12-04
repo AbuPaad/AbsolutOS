@@ -33,19 +33,8 @@ inline constexpr CasioSlot kCasioSlots[] = {
     {   6, "REGR " },   // Regression
     {   7, "S'QNC" },   // Sequences
     // ── page 2 ──
-    {   8, "PY   " },   // Python
     {   9, "M'TRX" },   // Matrices
     {  10, "SET  " },   // Settings
-    {  11, "CHEM " },   // Chemistry
-    {  12, "BRDG " },   // Bridge
-    {  13, "CIRC " },   // Circuit
-    {  14, "FLUID" },   // Fluid 2D
-    {  15, "PRTCL" },   // ParticleLab
-    // ── page 3 ──
-    {  16, "NEURL" },   // Neural Lab
-    {  17, "OPTIC" },   // OpticsLab
-    {  18, "NEOLG" },   // NeoLang
-    {  19, "FRACT" },   // Fractals
     {  21, "GB   " },   // Game Boy
     {  23, "AI   " },   // AI
 };
