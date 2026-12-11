@@ -47,6 +47,14 @@
 #include "ModifierBadge.h"
 #include <cstring>
 
+// TODO(ui-rework): local apps are parked in branch backup/main-pre-upstream
+// (83555ec). Port each to upstream internals — Theme.h literals (no
+// ThemeManager), input/KeyCodes.h, ui/StatusBar.h, Montserrat 10/12/14/20 and
+// the physical key route — then re-enable its include and APPS[] entry.
+// #include "../apps/AiApp.h"       // id 23, AI wrapper
+// #include "../apps/GamesApp.h"    // id 24, PICO-8 / Game Boy front-end
+// #include "../apps/NotesApp.h"    // id 25, Markdown host (emulator today)
+
 #if NUMOS_PRODUCTION_DEMO_PROFILE
 #include "../demo/DemoBootHealth.h"
 #include "../demo/DemoProfile.h"
@@ -118,6 +126,13 @@ const MainMenu::AppEntry MainMenu::APPS[] = {
 #if defined(NUMOS_MATH_VISUAL_VERIFY)
     { 20, "Math Visual", 0x1565C0,   0x5E9CE0 },   // Renderer hardware verification
 #endif
+    // TODO(ui-rework): restore the local apps once ported (see the TODO above
+    // the includes). IDs 23/24/25 are reserved and not used upstream.
+    // Requires: upstream Theme.h colours, input/KeyCodes.h, ui/StatusBar.h,
+    // physical key route, and the app TUs added to the emulator build filter.
+    // { 23, "AI",    0x00897B, 0x4DB6AC },
+    // { 24, "Games", 0x00695C, 0x4DB6AC },
+    // { 25, "Notes", 0x455A64, 0x90A4AE },
 };
 const int MainMenu::APP_COUNT =
     sizeof(MainMenu::APPS) / sizeof(MainMenu::APPS[0]);

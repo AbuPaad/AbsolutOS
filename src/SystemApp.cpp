@@ -1194,6 +1194,11 @@ void SystemApp::switchApp(int id) {
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
         case 20: _mode = Mode::APP_MATH_VISUAL; break;
 #endif
+        // TODO(ui-rework): local app modes, parked with the apps in MainMenu.cpp
+        // (branch backup/main-pre-upstream @ 83555ec). Enable after porting.
+        // case 23: _mode = Mode::APP_AI_WRAPPER; break;
+        // case 24: _mode = Mode::APP_GAMES;      break;
+        // case 25: _mode = Mode::APP_NOTES;      break;
         default: _mode = Mode::MENU;            break;
     }
 #if NUMOS_PRODUCTION_DEMO_PROFILE
