@@ -51,6 +51,9 @@
 #include <string>
 
 #ifdef ARDUINO
+  #ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
+    #define MBEDTLS_ALLOW_PRIVATE_ACCESS
+  #endif
   #include <mbedtls/bignum.h>
   #include <esp_heap_caps.h>
   #define CAS_HAS_BIGINT 1
