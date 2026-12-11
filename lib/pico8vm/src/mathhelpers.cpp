@@ -11,6 +11,8 @@ float clamp (float val, float lo, float hi) {
     return (val < lo) ? lo : val;
 }
 
+#if !defined(__cpp_lib_interpolate)
 float lerp(float a, float b, float t) {
 	return (b - a) * t + a;
 }
+#endif

@@ -26,11 +26,11 @@ wait 120
 assert_app Games
 screenshot out/games_01_home.ppm
 
-# Home: Local → Settings → Local
-key RIGHT
+# Home: a text menu (Local, Online, Settings), UP/DOWN walk it.
+key DOWN
 wait 10
-screenshot out/games_02_home_settings_focus.ppm
-key LEFT
+screenshot out/games_02_home_online_focus.ppm
+key UP
 wait 10
 
 # List

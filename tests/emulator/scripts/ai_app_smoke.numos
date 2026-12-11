@@ -54,7 +54,8 @@ screenshot out/ai_result_p2.ppm
 assert_app AI
 log "ai_app_smoke: result page 2 captured"
 
-# Back to the menu, then Capture (second row).
+# Back to the menu, then Capture (second row) — auto-sends capture.jpg
+# and opens the loading screen ("Analyzing image..."), then lands on Result.
 key ac
 wait 20
 key down
@@ -62,7 +63,9 @@ wait 10
 key enter
 wait 20
 screenshot out/ai_capture.ppm
-log "ai_app_smoke: capture (prompt images) captured"
+log "ai_app_smoke: capture loading screen captured"
+wait 200
+assert_app AI
 
 # Recent answers (third row) — the run above just committed one.
 key ac

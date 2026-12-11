@@ -67,7 +67,9 @@ uint8_t setting_theme = 0;              // ThemeId::NumOS
 #include "demo/DemoLiveness.h"
 #endif
 
+#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0
 #define Serial NUMOS_SERIAL
+#endif
 
 #ifdef NUMOS_MATH_STRESS_DIAGNOSTICS
 #include "math/MathRenderStressDiagnostics.h"

@@ -159,7 +159,7 @@ def main():
     prompts.mkdir(exist_ok=True)
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + \
            b"\xff\xfe" + b"\x00\x16" + b"NumOS AI prompt placeholder" + b"\xff\xd9"
-    for name in ("factor_quadratic.jpg", "check_my_working.jpg", "explain_steps.jpg"):
+    for name in ("capture.jpg", "factor_quadratic.jpg", "check_my_working.jpg", "explain_steps.jpg"):
         (prompts / name).write_bytes(jpeg)
 
     # 3. results — one pre-existing answer, so Recent has content on first open.

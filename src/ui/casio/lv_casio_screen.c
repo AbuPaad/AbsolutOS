@@ -115,14 +115,14 @@ void casio_fb_indicator(casio_fb_t *fb, casio_indicator_t ind, bool on)
 
 /* ---------------- LVGL ---------------- */
 
-#if HAVE_LVGL
+#if HAVE_LVGL && LV_USE_CANVAS
 
 int casio_fb_to_canvas(const casio_fb_t *fb, lv_obj_t *canvas, int scale)
 {
     if (!fb || !canvas || scale < 1)
         return -1;
 
-    lv_img_dsc_t *dsc = lv_canvas_get_img(canvas);
+    lv_image_dsc_t *dsc = lv_canvas_get_image(canvas);
     if (!dsc || !dsc->data)
         return -2;
 

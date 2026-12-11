@@ -27,7 +27,9 @@
 #include <string>
 #include <algorithm>
 
+#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0
 #define Serial NUMOS_SERIAL
+#endif
 
 namespace {
 

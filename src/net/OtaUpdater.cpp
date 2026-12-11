@@ -340,7 +340,7 @@ void runInstall() {
 
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
-    mbedtls_sha256_starts_ret(&sha, 0);
+    mbedtls_sha256_starts(&sha, 0);
 
     uint32_t   rx = 0;
     const char* failWhy = nullptr;
@@ -352,13 +352,13 @@ void runInstall() {
             failWhy = "flash write failed";
             break;
         }
-        mbedtls_sha256_update_ret(&sha, buf, static_cast<size_t>(n));
+        mbedtls_sha256_update(&sha, buf, static_cast<size_t>(n));
         rx += static_cast<uint32_t>(n);
         setProgress(rx, clen > 0 ? static_cast<uint32_t>(clen) : 0);
     }
 
     unsigned char digest[32];
-    mbedtls_sha256_finish_ret(&sha, digest);
+    mbedtls_sha256_finish(&sha, digest);
     mbedtls_sha256_free(&sha);
     heap_caps_free(buf);
     g_stream.close();
