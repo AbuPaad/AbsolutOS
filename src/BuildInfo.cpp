@@ -34,6 +34,9 @@
 #ifndef NUMOS_BUILD_ENVIRONMENT
 #define NUMOS_BUILD_ENVIRONMENT "unknown"
 #endif
+#ifndef NUMOS_VERSION
+#define NUMOS_VERSION "0.0.0-dev"
+#endif
 
 namespace numos::build {
 
@@ -42,6 +45,7 @@ const char* shortCommit() { return NUMOS_BUILD_COMMIT_SHORT; }
 bool dirty() { return NUMOS_BUILD_DIRTY != 0; }
 const char* id() { return NUMOS_BUILD_ID; }
 const char* environment() { return NUMOS_BUILD_ENVIRONMENT; }
+const char* version() { return NUMOS_VERSION; }
 const char* bootLine() {
     return "[BOOT] numos commit=" NUMOS_BUILD_ID " env=" NUMOS_BUILD_ENVIRONMENT;
 }

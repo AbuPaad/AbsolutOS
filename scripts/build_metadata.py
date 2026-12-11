@@ -39,6 +39,27 @@ environment = env.subst("$PIOENV")  # noqa: F821
 build_id = short + ("-dirty" if dirty else "")
 
 
+def read_version() -> str:
+    """MAJOR.MINOR from the repo-root VERSION file (the OTA source of truth)."""
+    try:
+        raw = open(os.path.join(PROJECT_DIR, "VERSION"), encoding="utf-8").read()
+    except OSError:
+        return "0.0"
+    for line in raw.splitlines():
+        line = line.strip()
+        if line:
+            return line
+    return "0.0"
+
+
+version = read_version()
+build_number = os.environ.get("NUMOS_BUILD_NUMBER", "").strip()
+if build_number:
+    version = f"{version}.{build_number}"
+elif version.count(".") < 2:
+    version = f"{version}.0"
+
+
 def c_string(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -51,6 +72,7 @@ header = "\n".join([
     f"#define NUMOS_BUILD_DIRTY {1 if dirty else 0}",
     f"#define NUMOS_BUILD_ID {c_string(build_id)}",
     f"#define NUMOS_BUILD_ENVIRONMENT {c_string(environment)}",
+    f"#define NUMOS_VERSION {c_string(version)}",
     "",
 ])
 

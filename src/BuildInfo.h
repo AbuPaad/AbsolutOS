@@ -26,6 +26,7 @@ const char* shortCommit();  ///< 7-character hash, or "unknown"
 bool dirty();               ///< working tree not clean when the build started
 const char* id();           ///< "<short>" or "<short>-dirty"
 const char* environment();  ///< PlatformIO env name, or "unknown"
+const char* version();      ///< "<VERSION>" or "<VERSION>.<CI run>", or "0.0.0-dev"
 /** "[BOOT] numos commit=<id> env=<env>" (no trailing newline). */
 const char* bootLine();
 
