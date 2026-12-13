@@ -19,7 +19,7 @@
   #include <cstdio>
   #include "hal/FileSystem.h"
 #else
-  #include <LittleFS.h>
+  #include "hal/DeviceFs.h"
 #endif
 
 Pico8Runtime::~Pico8Runtime() { end(); }

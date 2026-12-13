@@ -28,8 +28,8 @@
 
 // ── LittleFS: solo incluir en ESP32 (Arduino) ──
 #ifdef ARDUINO
-#include <FS.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
+#include "hal/DeviceFs.h"
 #else
 #include "../hal/FileSystem.h"
 #endif

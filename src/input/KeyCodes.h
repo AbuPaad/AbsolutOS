@@ -131,6 +131,7 @@ enum class KeyCode : uint8_t {
     LBRACKET,    // Authored square grouping; append-only for the web/serial ABI
     RBRACKET,
     FORMAT_MENU, // S+A+FORMAT, append-only software action
+    DMS,         // Degrees/minutes/seconds entry (TCA9555 9x6 map)
 };
 
 // ── Mapeo de tecla numérica → valor de dígito ────────────────────────────

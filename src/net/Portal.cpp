@@ -44,7 +44,7 @@
 
 #include <Arduino.h>
 #include <DNSServer.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>

@@ -103,6 +103,22 @@ public:
     /** Close the topmost app-owned surface. False means SystemApp may exit. */
     bool navigateBack();
 
+    // ── Embedded-editor API (Expressions app) ────────────────────────────
+    // Additive only: APP_CALCULATION behaviour is unchanged. The Expressions
+    // app owns a CalculationApp and drives it through these three calls, so
+    // caret, fraction/power capture, Ans seeding and history stay verbatim.
+
+    /// Replace the edited tree (null → empty expression). Call after load()
+    /// when the screen must exist; adopt before begin() is deferred to begin().
+    void adoptExpression(vpam::NodePtr root);
+
+    /// Current authored root, or nullptr when the app has never been started.
+    const vpam::MathNode* rootNode() const { return _rootNode.get(); }
+
+    /// Status-bar title (default "Calculation"); used by the Expressions app
+    /// to show the entry name.
+    void setScreenTitle(const std::string& title);
+
 #ifdef NATIVE_SIM
     // ── Sonda de prueba (SOLO emulador, read-only) ────────────────────────
     // Expone el último resultado evaluado para las aserciones semánticas del
@@ -147,6 +163,8 @@ private:
     vpam::NodePtr              _rootNode;    ///< Nodo raíz del AST (owned)
     vpam::NodeRow*             _rootRow;     ///< Puntero directo al NodeRow raíz
     vpam::CursorController     _cursor;      ///< Controlador de cursor
+    vpam::NodePtr              _pendingRoot; ///< adoptExpression() before begin()
+    std::string                _title = "Calculation";
     // ── Estado del resultado ─────────────────────────────────────────────
     bool                   _hasResult;       ///< Hay un resultado visible
     bool                   _showDecimal;     ///< Legacy (conservado)

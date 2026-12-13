@@ -7,12 +7,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
 #ifdef ARDUINO
 #include <Arduino.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #include <Preferences.h>
 #endif
 
@@ -20,7 +21,9 @@ namespace usb {
 
 namespace {
 
-bool        s_active   = false;
+/// Sync is available whenever the device is enumerated; the host still asks
+/// for USB Mode. Default ON keeps `USB …` lines working out of the box.
+bool        s_active   = true;
 uint32_t    s_cmdCount = 0;
 std::string s_lastCmd  = "Ready";
 
@@ -228,16 +231,107 @@ void cmdSetKey(const std::string& prov, const std::string& key) {
     usbPrintln("OK SAVED " + path);
 }
 
+
+// ── Export listing ────────────────────────────────────────────────────────
+// /export/e<seq>.numir with an optional sibling e<seq>.name. Ascending seq.
+struct ExportItem {
+    uint32_t seq;
+    size_t size;
+    uint32_t crc;
+    std::string file;
+};
+
+bool parseExportName(const std::string& raw, uint32_t& seq, std::string& file) {
+    std::string name = raw;
+    const size_t slash = name.find_last_of('/');
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    if (name.size() < 8) return false;
+    if (name.compare(name.size() - 6, 6, ".numir") != 0) return false;
+    if (name[0] != 'e') return false;
+    std::string digits = name.substr(1, name.size() - 7);
+    if (digits.empty()) return false;
+    for (char c : digits) {
+        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+    }
+    const unsigned long v = std::strtoul(digits.c_str(), nullptr, 10);
+    if (v == 0 || v > 0xFFFFFFFFul) return false;
+    seq = static_cast<uint32_t>(v);
+    file = name;
+    return true;
+}
+
+/// size + CRC-32 of a file's raw bytes; false if unreadable.
+bool fileSizeCrc(const std::string& path, size_t& size, uint32_t& crc) {
+    File f = LittleFS.open(path.c_str(), "r");
+    if (!f || f.isDirectory()) return false;
+    size = f.size();
+    crc = 0xFFFFFFFFu;
+    uint8_t buf[128];
+    int n;
+    while ((n = static_cast<int>(f.read(buf, sizeof(buf)))) > 0) {
+        for (int i = 0; i < n; ++i) {
+            crc ^= buf[i];
+            for (int b = 0; b < 8; ++b) {
+                crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+            }
+        }
+    }
+    f.close();
+    crc = ~crc;
+    return true;
+}
+
+void cmdExports() {
+    std::vector<ExportItem> items;
+    File d = LittleFS.open("/export", "r");
+    if (d && d.isDirectory()) {
+        File f = d.openNextFile();
+        while (f) {
+            if (!f.isDirectory()) {
+                ExportItem item;
+                std::string file;
+                if (parseExportName(f.name(), item.seq, file)) {
+                    item.file = file;
+                    if (!fileSizeCrc("/export/" + file, item.size, item.crc)) {
+                        item.size = f.size();
+                        item.crc = 0;
+                    }
+                    items.push_back(std::move(item));
+                }
+            }
+            f.close();
+            f = d.openNextFile();
+        }
+        d.close();
+    }
+    std::sort(items.begin(), items.end(),
+              [](const ExportItem& a, const ExportItem& b) { return a.seq < b.seq; });
+
+    for (const ExportItem& item : items) {
+        char line[128];
+        std::snprintf(line, sizeof(line), "EXPORT %u %u %08x %s",
+                      static_cast<unsigned>(item.seq), static_cast<unsigned>(item.size),
+                      static_cast<unsigned>(item.crc), item.file.c_str());
+        usbPrintln(line);
+    }
+    usbPrintln("OK END");
+}
+
+/// USB ACK <seq>: delete e<seq>.numir (+ sibling .name) once the host has
+/// verified it. Keeps the ≤32 prune honest about consumption.
+void cmdAck(const std::string& rest) {
+    if (rest.empty()) { usbPrintln("ERR usage: ACK <seq>"); return; }
+    const unsigned long seq = std::strtoul(rest.c_str(), nullptr, 10);
+    if (seq == 0 || seq > 0xFFFFFFFFul) { usbPrintln("ERR not_found"); return; }
+    const std::string stem = "/export/e" + std::to_string(seq);
+    const bool removed = LittleFS.remove((stem + ".numir").c_str());
+    LittleFS.remove((stem + ".name").c_str());
+    usbPrintln(removed ? "OK" : "ERR not_found");
+}
+
 } // namespace
 
-void UsbFsBridge::setActive(bool active) {
-    s_active = active;
-    if (active) {
-        s_cmdCount = 0;
-        s_lastCmd  = "Listening on USB";
-        usbPrintln("OK USB_MODE_READY");
-    }
-}
+void UsbFsBridge::setActive(bool active) { s_active = active; }
 
 bool UsbFsBridge::isActive() { return s_active; }
 
@@ -246,8 +340,6 @@ uint32_t UsbFsBridge::commandCount() { return s_cmdCount; }
 const char* UsbFsBridge::lastCommand() { return s_lastCmd.c_str(); }
 
 void UsbFsBridge::handleLine(const std::string& rawLine) {
-    if (!s_active) return;
-
     // Trim whitespace
     size_t a = rawLine.find_first_not_of(" \t\r\n");
     if (a == std::string::npos) return;
@@ -267,9 +359,27 @@ void UsbFsBridge::handleLine(const std::string& rawLine) {
     s_lastCmd = cmd + (rest.empty() ? "" : (" " + rest.substr(0, 20)));
 
     if (cmd == "PING") {
-        usbPrintln("OK PONG numos-usb 1");
+        // Always answered, so a host can locate the sync port without poking
+        // every COM device. Reports the mode so it can gate the rest.
+        usbPrintln(std::string("OK PONG numos-usb 2 mode=") +
+                   (s_active ? "usb" : "normal"));
+        return;
+    }
+    if (!s_active) {
+        // Outside USB Mode nothing but PING is served; the host asks the user
+        // to enable USB Mode.
+        usbPrintln("ERR usb_mode_off");
+        return;
+    }
+
+    if (cmd == "CAPS") {
+        usbPrintln("OK CAPS proto=2 numir=2 exports=1 maxdoc=2048");
+    } else if (cmd == "EXPORTS") {
+        cmdExports();
+    } else if (cmd == "ACK") {
+        cmdAck(rest);
     } else if (cmd == "HELP") {
-        usbPrintln("OK CMDS: PING INFO LS GET PUT APPEND RM KEYS SETKEY");
+        usbPrintln("OK CMDS: PING CAPS INFO LS GET PUT APPEND RM EXPORTS ACK KEYS SETKEY");
     } else if (cmd == "INFO") {
 #ifdef ARDUINO
         char buf[96];
@@ -291,7 +401,14 @@ void UsbFsBridge::handleLine(const std::string& rawLine) {
         cmdPut(rest.substr(0, sp2), rest.substr(sp2 + 1), cmd == "APPEND");
     } else if (cmd == "RM") {
         std::string p = normPath(rest);
-        usbPrintln(LittleFS.remove(p.c_str()) ? "OK" : "ERR remove_failed");
+        uint32_t seq = 0;
+        std::string file;
+        const bool exportFile = parseExportName(p, seq, file);
+        const bool removed = LittleFS.remove(p.c_str());
+        if (exportFile) {
+            LittleFS.remove(("/export/" + file.substr(0, file.size() - 6) + ".name").c_str());
+        }
+        usbPrintln(removed ? "OK" : "ERR remove_failed");
     } else if (cmd == "KEYS") {
         cmdKeys();
     } else if (cmd == "SETKEY") {

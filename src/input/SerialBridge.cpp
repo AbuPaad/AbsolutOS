@@ -21,6 +21,7 @@
 
 #include "SerialBridge.h"
 #include "PhysicalKeyRoute.h"
+#include "../hal/UsbFsBridge.h"
 #include "NumosSerialBackend.h"
 #include "math/giac/GiacBridge.h"
 #include <ctype.h>
@@ -28,7 +29,11 @@
 #include <string>
 #include <algorithm>
 
-#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0
+// UART0 backend: only alias Serial when the Arduino core has moved the USB
+// endpoint onto Serial and UART0 is Serial0. When CDC-on-boot is off,
+// NUMOS_SERIAL already IS Serial and redefining it would recurse.
+#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0 && \
+    defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
 #define Serial NUMOS_SERIAL
 #endif
 
@@ -175,6 +180,15 @@ void SerialBridge::processChar(int ch) {
             return;
         } else {
             line = inputBuffer.substr(lpos, rpos - lpos + 1);
+        }
+
+        // USB Mode protocol lines are routed before ANY other line handling:
+        // the demo diagnostics handler must never see them, and they must
+        // never be interpreted as keystrokes.
+        if (line.rfind("USB ", 0) == 0) {
+            usb::UsbFsBridge::handleLine(line);
+            inputBuffer.clear();
+            return;
         }
 
         if (_lineHandler &&

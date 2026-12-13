@@ -40,7 +40,7 @@
 #include "../utils/HwUxProbe.h"
 
 #ifdef ARDUINO
-  #include <LittleFS.h>
+  #include "hal/DeviceFs.h"
   #include <esp_heap_caps.h>
 #else
   #include "../hal/FileSystem.h"

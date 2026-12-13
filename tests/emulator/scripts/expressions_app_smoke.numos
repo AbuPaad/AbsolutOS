@@ -1,0 +1,64 @@
+# expressions_app_smoke.numos — MATH-OUT-02 calc side (Grapher-style boxes).
+#
+# Open → help pages → "Add expression" → type 1+2 → EXE saves + auto-exports
+# locally and returns to the list → reopen → BACK (save only) → leave.
+# Inspect the sandbox after the run: /exprs/1.numast and /export/e1.numir.
+
+wait 200
+log "expressions: launcher ready"
+
+open_app Expressions
+wait 40
+assert_app Expressions
+screenshot /tmp/opencode/expr_help_1.ppm
+
+# Help opens on launch. EXE advances; BACK dismisses from any page (the
+# assertion path never depends on the page count; this is only for the shots).
+key exe
+wait 5
+key exe
+wait 5
+key exe
+wait 5
+screenshot /tmp/opencode/expr_help_4.ppm
+key back
+wait 10
+
+# Empty list: the only box is "Add expression".
+key exe
+wait 30
+
+# Type 1 + 2 in the embedded calculator editor.
+key 1
+key +
+key 2
+wait 10
+
+# EXE = save + local export + back to the list.
+key exe
+wait 30
+assert_app Expressions
+screenshot /tmp/opencode/expr_list_one.ppm
+
+# Reopen the saved box; BACK saves without exporting.
+key exe
+wait 30
+assert_app Expressions
+key back
+wait 30
+assert_app Expressions
+
+# A second expression, saved with BACK only (no export).
+key down
+wait 5
+key exe
+wait 25
+key 7
+key back
+wait 25
+
+# Leave the app.
+key mode
+wait 40
+assert_app Menu
+log "expressions: smoke passed"

@@ -26,7 +26,7 @@
 // to avoid name collisions between Arduino macros and NeoLanguage symbols.
 
 #if defined(ARDUINO)
-  #include <LittleFS.h>
+  #include "hal/DeviceFs.h"
   #define NEO_IO_USE_LITTLEFS 1
 #elif defined(__EMSCRIPTEN__)
   #include "../hal/FileSystem.h"

@@ -389,7 +389,6 @@ void EquationsApp::drawStep(bool preserveScroll, bool reuseFormulas) {
         // WHY: a failed locale reflow must not retain the previous language's
         // title/badge/help. Static catalog storage remains usable under the fault.
         lv_label_set_text_static(_title,messageFallback(Message::ViewSteps,_stepLocale));
-        lv_label_set_text_static(_hint,messageFallback(_stepDetail?Message::ViewGuidedHint:Message::ViewSummaryHint,_stepLocale));
         lv_label_set_text_static(_stepVerified,messageFallback(trace.status==Status::Complete?Message::ViewVerified:Message::ViewPartial,_stepLocale));
         lv_label_set_text_static(_stepProse,messageFallback(Message::ViewUnavailable,_stepLocale));lv_obj_set_pos(_stepProse,8,8);
         lv_label_set_text_static(_stepConditions,"");

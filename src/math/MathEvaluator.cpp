@@ -626,8 +626,12 @@ ExactVal MathEvaluator::evalWithPrecedence(
 
     ExactVal current = terms[0];
     for (size_t i = 0; i < ops.size(); ++i) {
-        if (ops[i] == OpKind::Mul) {
-            current = exactMul(current, terms[i + 1]);
+        // Mul and Div share multiplicative precedence; both are left-associative.
+        // (Div was previously folded into the additive branch, which made this
+        // evaluator an invalid export oracle — see MATH-OUT-01 §2.3.)
+        if (ops[i] == OpKind::Mul || ops[i] == OpKind::Div) {
+            current = (ops[i] == OpKind::Mul) ? exactMul(current, terms[i + 1])
+                                              : exactDiv(current, terms[i + 1]);
             if (!current.ok) return current;
         } else {
             addTerms.push_back(current);

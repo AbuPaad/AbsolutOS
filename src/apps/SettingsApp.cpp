@@ -33,8 +33,8 @@
 #include "../demo/DemoBootHealth.h"
 #endif
 #include "../demo/DemoSettingsRecord.h"
-#include <FS.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
+#include "hal/DeviceFs.h"
 #include <cstdint>
 #include <cstring>
 #elif defined(NATIVE_SIM) || defined(__EMSCRIPTEN__)

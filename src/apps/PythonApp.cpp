@@ -26,8 +26,8 @@
 #include <cctype>
 
 #ifdef ARDUINO
-#include <FS.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
+#include "hal/DeviceFs.h"
 #endif
 
 // ── Layout colours ──────────────────────────────────────────────

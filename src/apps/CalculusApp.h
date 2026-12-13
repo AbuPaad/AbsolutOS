@@ -111,7 +111,6 @@ private:
     // INPUT state
     lv_obj_t*       _inputContainer;
     lv_obj_t*       _inputTitle;
-    lv_obj_t*       _inputHint;
     vpam::MathCanvas   _inputCanvas;
     vpam::NodePtr      _inputNode;
     vpam::NodeRow*     _inputRow;
@@ -125,7 +124,6 @@ private:
     lv_obj_t*       _resultContainer;
     lv_obj_t*       _resultTitle;
     lv_obj_t*       _resultFallback; ///< Labelled exact Giac text fallback
-    lv_obj_t*       _resultHint;
     vpam::MathCanvas   _resultCanvas;  ///< Rendered result
     vpam::NodePtr      _resultNode;
     vpam::NodeRow*     _resultRow;

@@ -21,6 +21,7 @@
  * since LV_USE_CANVAS / LV_USE_TABLE / LV_USE_TABVIEW = 0.
  */
 #include "GrapherApp.h"
+#include "../ui/HelpOverlay.h"
 #include "../input/generated/ProductionKeypadMap.generated.h"
 #include "../utils/HwUxProbe.h"
 #include <cstring>
@@ -63,7 +64,6 @@ static void formatInvalidReason(const grapher::CartesianFunction& f, char* out, 
     else
         snprintf(out, n, "%s", grapher::invalidReasonText(f.invalidReason));
 }
-static constexpr uint32_t COL_HINT      = 0x999999;
 static constexpr uint32_t COL_ADD_TXT   = 0x888888;  // "Add element" muted
 static constexpr uint32_t COL_BTN_BG    = 0x4A90E2;  // Action buttons (blue)
 static constexpr uint32_t COL_BTN_TXT   = 0xFFFFFF;
@@ -113,12 +113,11 @@ GrapherApp::GrapherApp()
     , _bgExpr(nullptr)
     , _panelExpr(nullptr), _panelGraph(nullptr), _panelTable(nullptr)
     , _addRow(nullptr), _addLabel(nullptr)
-    , _exprHint(nullptr), _plotBtn(nullptr), _tableBtn(nullptr)
+    , _plotBtn(nullptr), _tableBtn(nullptr)
     , _graphToolbar(nullptr), _graphArea(nullptr)
     , _graphCanvas(nullptr), _graphBuf(), _graphImgDsc{}
     , _traceDot(nullptr), _traceLineH(nullptr), _traceLineV(nullptr)
     , _tracePill(nullptr), _tracePillDot(nullptr), _tracePillLabel(nullptr)
-    , _infoBar(nullptr), _infoLabel(nullptr)
     , _calcMenu(nullptr), _calcMenuIdx(0), _calcMenuOpen(false)
     , _shadingActive(false), _shadingFuncIdx(-1), _shadingX0(0.0f), _shadingX1(0.0f), _shadingAlongY(false)
     , _tangentActive(false), _tangentFuncIdx(-1), _tangentX(0.0f), _tangentY(0.0f)
@@ -159,7 +158,6 @@ GrapherApp::GrapherApp()
     _snappedToPOI = false;
     _snappedPOIIdx = -1;
     _snapEscapeCount = 0;
-    _modeBadge = nullptr;
 }
 
 GrapherApp::~GrapherApp() { end(); }
@@ -219,12 +217,11 @@ void GrapherApp::end() {
         _panelGraph = nullptr;
         _panelTable = nullptr;
         _addRow = nullptr; _addLabel = nullptr;
-        _exprHint = nullptr; _plotBtn = nullptr; _tableBtn = nullptr;
+        _plotBtn = nullptr; _tableBtn = nullptr;
         _graphToolbar = nullptr; _graphArea = nullptr;
         _graphCanvas = nullptr;
         _traceDot = nullptr; _traceLineH = nullptr; _traceLineV = nullptr;
         _tracePill = nullptr; _tracePillDot = nullptr; _tracePillLabel = nullptr;
-        _infoBar = nullptr; _infoLabel = nullptr;
         _calcMenu = nullptr; _calcMenuOpen = false;
         for (int i = 0; i < CALC_MENU_ITEMS; ++i) _calcMenuRows[i] = nullptr;
         _shadingActive = false;
@@ -232,7 +229,6 @@ void GrapherApp::end() {
         _tblTable = nullptr; _tblHeaderBar = nullptr;
         for (int i = 0; i < TBL_COLS; ++i)     _tblHdrLabels[i] = nullptr;
         for (int i = 0; i < TBL_COLS - 1; ++i) _tblHdrSeps[i]   = nullptr;
-        _modeBadge = nullptr;
         for (int i = 0; i < 3; ++i) { _tabLabels[i] = nullptr; _tabPills[i] = nullptr; }
         for (int i = 0; i < MAX_FUNCS; ++i) {
             _exprRows[i] = nullptr; _exprDots[i] = nullptr;
@@ -307,6 +303,8 @@ void GrapherApp::createUI() {
     Serial.println("[GRAPHER] tablePanel...");
     createTablePanel();
     Serial.println("[GRAPHER] panels OK");
+
+    ui::HelpChip::create(_screen, SCREEN_W - 22, SCREEN_H - 18);
 }
 
 // ── Tab bar (NumWorks yellow strip with rounded active pill) ─────────────
@@ -374,11 +372,8 @@ void GrapherApp::createExpressionsPanel() {
     lv_obj_remove_flag(_bgExpr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(_bgExpr, notebookLinesCb, LV_EVENT_DRAW_MAIN_BEGIN, nullptr);
 
-    // Scrollable expression panel on top — transparent background. Its height is
-    // reduced by HINT_H so the bottom strip stays clear for the fixed footer hint
-    // (otherwise the scrolled list would slide under/over it).
-    static constexpr int HINT_H = 20;
-    _panelExpr = makeContainer(_screen, 0, topY, SCREEN_W, panelH - HINT_H);
+    // Scrollable expression panel on top — transparent background.
+    _panelExpr = makeContainer(_screen, 0, topY, SCREEN_W, panelH);
     lv_obj_set_style_bg_opa(_panelExpr, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_add_flag(_panelExpr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(_panelExpr, LV_DIR_VER);
@@ -471,14 +466,6 @@ void GrapherApp::createExpressionsPanel() {
                               (SCREEN_W - 3 * PAD) / 2, ROW_H, COL_BTN_BG);
     lv_obj_set_style_radius(_tableBtn, 10, LV_PART_MAIN);
     makeLabel(_tableBtn, 10, (ROW_H - 14) / 2, "Show table", COL_BTN_TXT, &lv_font_montserrat_14);
-
-    // Bottom hint — fixed footer on the non-scrollable background strip below the
-    // (shortened) list, so it never scrolls with the expressions nor overlaps a
-    // row. As a child of _bgExpr it is shown/hidden with the Expressions tab.
-    // y derived from HINT_H (not a bare literal) so the reserved strip and the
-    // hint position can never drift apart if HINT_H is retuned.
-    _exprHint = makeLabel(_bgExpr, PAD, panelH - HINT_H + 2,
-                           "EXE=edit  AC=back", COL_HINT, &lv_font_montserrat_14);
 
     refreshExprList();
 }
@@ -649,14 +636,15 @@ void GrapherApp::createGraphPanel() {
     _traceVPts[0] = {0, 0}; _traceVPts[1] = {0, 0};
     lv_line_set_points(_traceLineV, _traceVPts, 2);
 
-    // Floating bottom pill for trace info
+    // Trace chip: one compact readout at the bottom-right corner.
     _tracePill = lv_obj_create(_graphArea);
-    lv_obj_set_size(_tracePill, 200, 26);
-    lv_obj_set_align(_tracePill, LV_ALIGN_BOTTOM_MID);
+    lv_obj_set_size(_tracePill, 172, 22);
+    lv_obj_set_align(_tracePill, LV_ALIGN_BOTTOM_RIGHT);
+    lv_obj_set_style_translate_x(_tracePill, -6, LV_PART_MAIN);
     lv_obj_set_style_translate_y(_tracePill, -6, LV_PART_MAIN);
     lv_obj_set_style_bg_color(_tracePill, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(_tracePill, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(_tracePill, 13, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(_tracePill, LV_OPA_90, LV_PART_MAIN);
+    lv_obj_set_style_radius(_tracePill, 11, LV_PART_MAIN);
     lv_obj_set_style_border_width(_tracePill, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(_tracePill, lv_color_hex(0xD1D1D1), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(_tracePill, 8, LV_PART_MAIN);
@@ -672,7 +660,7 @@ void GrapherApp::createGraphPanel() {
 
     // Color dot inside pill
     _tracePillDot = lv_obj_create(_tracePill);
-    lv_obj_set_size(_tracePillDot, 10, 10);
+    lv_obj_set_size(_tracePillDot, 8, 8);
     lv_obj_set_pos(_tracePillDot, 0, 7);
     lv_obj_set_style_bg_color(_tracePillDot, lv_color_hex(0xCC0000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(_tracePillDot, LV_OPA_COVER, LV_PART_MAIN);
@@ -682,24 +670,14 @@ void GrapherApp::createGraphPanel() {
 
     // Label inside pill
     _tracePillLabel = lv_label_create(_tracePill);
-    lv_obj_set_pos(_tracePillLabel, 14, 5);
+    lv_obj_set_pos(_tracePillLabel, 12, 4);
     lv_label_set_text(_tracePillLabel, "");
+    lv_obj_set_width(_tracePillLabel, 172 - 18);
+    lv_label_set_long_mode(_tracePillLabel, LV_LABEL_LONG_MODE_CLIP);
     lv_obj_set_style_text_color(_tracePillLabel, lv_color_hex(0x000000), LV_PART_MAIN);
     // Plain-prose trace readout ("x: .. y: .." / POI labels, drawTraceCursor) uses
-    // lv_font_montserrat_14: stix_math_18 has no U+0020 glyph, so the spaces tofu.
-    lv_obj_set_style_text_font(_tracePillLabel, &lv_font_montserrat_14, LV_PART_MAIN);
-
-    // ── Info bar at bottom ──
-    _infoBar = makeContainer(_panelGraph, 0, panelH - INFO_BAR_H, SCREEN_W, INFO_BAR_H, COL_TB_BG);
-    _infoLabel = makeLabel(_infoBar, PAD, 2, "", 0x333333, &lv_font_montserrat_14);
-    // Mode badge on the right side of info bar: "[Trace]" or "[Pan]".
-    // montserrat_14 fits the 20px info bar and matches _infoLabel; stix_math_18
-    // (lh 31) clipped vertically AND ran "[Trace]" off the right screen edge.
-    // Right-align inside a fixed box so both "[Trace]" and "[Pan]" stay on-screen.
-    _modeBadge = makeLabel(_infoBar, SCREEN_W - 72, 2, "[Trace]", 0x4A90E2,
-                            &lv_font_montserrat_14);
-    lv_obj_set_width(_modeBadge, 72 - PAD);
-    lv_obj_set_style_text_align(_modeBadge, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    // lv_font_montserrat_12: stix_math_18 has no U+0020 glyph, so spaces tofu.
+    lv_obj_set_style_text_font(_tracePillLabel, &lv_font_montserrat_12, LV_PART_MAIN);
 }
 
 // ── Table zebra-stripe draw event (LVGL 9) ──────────────────────────────
@@ -1035,23 +1013,6 @@ void GrapherApp::refreshExprFocus() {
         lv_obj_set_style_bg_color(_tableBtn, lv_color_hex(0x3A7BD5), LV_PART_MAIN);
     }
 
-    // Selected-row refusal hint: when the focused slot was rejected, the hint
-    // bar says WHY ("Invalid: one-sided relation", "Invalid: unknown: xy") so
-    // the refusal is explicit, not a mysteriously blank plot. On valid/other
-    // rows the hint reverts to the LIST default. Only in LIST mode (the editor
-    // owns the hint while editing).
-    if (_exprHint && _exprMode == ExprMode::LIST) {
-        if (_exprIdx < _numFuncs && _funcs[_exprIdx].len > 0 && !_funcs[_exprIdx].valid) {
-            char reason[32];
-            formatInvalidReason(_funcs[_exprIdx], reason, sizeof(reason));
-            char hint[64];
-            snprintf(hint, sizeof(hint), "Invalid: %s  ENTER=edit", reason);
-            lv_label_set_text(_exprHint, hint);
-        } else {
-            lv_label_set_text(_exprHint, "EXE=edit  AC=back");
-        }
-    }
-
     // Keep the focused item on-screen. Snap with no animation so the list never
     // lags behind the cursor or jitters with momentum/elastic overscroll — the
     // selection used to disappear below the fold once >3 functions were added.
@@ -1122,7 +1083,6 @@ void GrapherApp::startEditing(int idx) {
     _exprCanvas[idx].startCursorBlink();
     refreshVPAMExpr(idx);
 
-    lv_label_set_text(_exprHint, "Type expression  EXE=done  DEL=backspace");
     refreshExprFocus();
     refreshTemplateButtons();
 }
@@ -1143,7 +1103,6 @@ void GrapherApp::stopEditing() {
         preCacheFuncRPN(idx);
     }
     _plotDirty = true;
-    lv_label_set_text(_exprHint, "EXE=edit  AC=back");
     refreshExprList();
 }
 
@@ -1579,26 +1538,26 @@ void GrapherApp::showTemplates() {
     lv_obj_set_style_pad_all(_tplModal, 0, LV_PART_MAIN);
     lv_obj_remove_flag(_tplModal, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Card in center
-    int cardW = 292, cardH = 208;
+    // Card fills the logical canvas below the status bar.
+    int cardW = 292;
+    int cardH = SCREEN_H - BAR_H - 2;
     int cx = (SCREEN_W - cardW) / 2, cy = BAR_H + 1;
     lv_obj_t* card = makeContainer(_tplModal, cx, cy, cardW, cardH, COL_BG);
     lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(card, lv_color_hex(COL_ROW_BRD), LV_PART_MAIN);
 
-    // Title
-    auto* title = makeLabel(card, 0, 8, "Templates", 0x333333, &lv_font_montserrat_14);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
-    auto* list = makeContainer(card, 8, 32, cardW - 16, 150, COL_BG, true);
+    static constexpr int TPL_TITLE_H = 20;
+    auto* title = makeLabel(card, 0, 3, "Templates", 0x333333, &lv_font_montserrat_14);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 3);
+    auto* list = makeContainer(card, 8, TPL_TITLE_H, cardW - 16,
+                               cardH - TPL_TITLE_H - 2, COL_BG, true);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(list, 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(list, 28, LV_PART_MAIN);
-    makeLabel(card, 12, 188, "UP/DOWN Select    EXE Insert    AC Close",
-              0x666666, &lv_font_montserrat_10);
+    lv_obj_set_style_pad_bottom(list, 4, LV_PART_MAIN);
 
     // Create template row containers (UI shells) immediately
     _tplCount = NUM_TEMPLATES;
@@ -2479,72 +2438,52 @@ void GrapherApp::drawTraceCursor() {
     _traceVPts[1] = {(lv_value_precise_t)(int)sx, (lv_value_precise_t)areaH};
     lv_line_set_points(_traceLineV, _traceVPts, 2);
     lv_obj_remove_flag(_traceLineV, LV_OBJ_FLAG_HIDDEN);
-
-    // Floating pill — show function color + x/y values, or POI label if snapped
-    lv_obj_remove_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_bg_color(_tracePillDot, lv_color_hex(_funcs[_traceFn].color), LV_PART_MAIN);
-
-    char pillBuf[80];
-    // Check if we're snapped to a POI
-    const char* poiLabel = (_snappedToPOI && _snappedPOIIdx >= 0 && _snappedPOIIdx < _numPOIs)
-        ? _pois[_snappedPOIIdx].label
-        : nullptr;
-    if (poiLabel) {
-        snprintf(pillBuf, sizeof(pillBuf), "%s: (%.3f, %.3f)", poiLabel, (double)wx, (double)wy);
-    } else {
-        snprintf(pillBuf, sizeof(pillBuf), "x: %.3f   y: %.3f", (double)wx, (double)wy);
-    }
-    lv_label_set_text(_tracePillLabel, pillBuf);
 }
 
+
 void GrapherApp::updateInfoBar() {
-    if (!_infoLabel) return;
-    char buf[64];
-    if (_grMode == GrMode::TRACE && _traceFn >= 0 && _traceFn < _numFuncs &&
-        _funcs[_traceFn].isExplicit()) {
+    if (!_tracePill || !_tracePillLabel) return;
+    if (_grMode != GrMode::TRACE || _traceFn < 0 || _traceFn >= _numFuncs) {
+        lv_obj_add_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+
+    char buf[80];
+    const TraceKind kind = traceKind(_traceFn);
+    if (_funcs[_traceFn].isExplicit()) {
         float y = evalAt(_traceFn, _traceX);
         if (std::isnan(y) || std::isinf(y)) {
-            // Off-domain (e.g. tan asymptote, log of negative): never show "nan".
-            snprintf(buf, sizeof(buf), "Trace: x=%.3f  y=---  (off domain)", (double)_traceX);
+            snprintf(buf, sizeof(buf), "x: %.3f   y: ---", (double)_traceX);
         } else if (_snappedToPOI && _snappedPOIIdx >= 0 && _snappedPOIIdx < _numPOIs) {
-            snprintf(buf, sizeof(buf), "Trace [%s]: x=%.3f  y=%.3f",
+            snprintf(buf, sizeof(buf), "%s: %.3f, %.3f",
                      _pois[_snappedPOIIdx].label, (double)_traceX, (double)y);
         } else {
-            snprintf(buf, sizeof(buf), "Trace: x=%.3f  y=%.3f", (double)_traceX, (double)y);
+            snprintf(buf, sizeof(buf), "x: %.3f   y: %.3f",
+                     (double)_traceX, (double)y);
         }
-    } else if (_grMode == GrMode::TRACE && traceKind(_traceFn) == TraceKind::ExplicitY) {
-        // x = f(y): report the exact (x,y) on the curve, parametrised by y.
+    } else if (kind == TraceKind::ExplicitY) {
         ensureTraceSeed();
         if (!_traceValid)
-            snprintf(buf, sizeof(buf), "Trace: y=%.3f  x=---  (off domain)", (double)_traceY);
+            snprintf(buf, sizeof(buf), "y: %.3f   x: ---", (double)_traceY);
         else
-            snprintf(buf, sizeof(buf), "Trace: x=%.3f  y=%.3f", (double)_traceX, (double)_traceY);
-    } else if (_grMode == GrMode::TRACE && traceKind(_traceFn) == TraceKind::Implicit) {
-        // General implicit contour: report the point we are sitting on.
+            snprintf(buf, sizeof(buf), "x: %.3f   y: %.3f",
+                     (double)_traceX, (double)_traceY);
+    } else if (kind == TraceKind::Implicit) {
         ensureTraceSeed();
         if (!_traceValid)
-            snprintf(buf, sizeof(buf), "Trace: curve not in view");
+            snprintf(buf, sizeof(buf), "curve not in view");
         else
-            snprintf(buf, sizeof(buf), "Trace: x=%.3f  y=%.3f", (double)_traceX, (double)_traceY);
-    } else if (_grMode == GrMode::TRACE) {
-        // Defensive: trace somehow active with no traceable target.
-        snprintf(buf, sizeof(buf), "Trace n/a: inequality");
+            snprintf(buf, sizeof(buf), "x: %.3f   y: %.3f",
+                     (double)_traceX, (double)_traceY);
     } else {
-        snprintf(buf, sizeof(buf), "x:[%.2g,%.2g] y:[%.2g,%.2g]  ENTER=trace",
-                 (double)_xMin, (double)_xMax, (double)_yMin, (double)_yMax);
+        lv_obj_add_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
+        return;
     }
-    lv_label_set_text(_infoLabel, buf);
 
-    // Update mode badge: "[Trace]" in blue or "[Pan]" in gray
-    if (_modeBadge) {
-        if (_grMode == GrMode::TRACE) {
-            lv_label_set_text(_modeBadge, "[Trace]");
-            lv_obj_set_style_text_color(_modeBadge, lv_color_hex(0x4A90E2), LV_PART_MAIN);
-        } else {
-            lv_label_set_text(_modeBadge, "[Pan]");
-            lv_obj_set_style_text_color(_modeBadge, lv_color_hex(0x888888), LV_PART_MAIN);
-        }
-    }
+    lv_obj_set_style_bg_color(_tracePillDot,
+        lv_color_hex(_funcs[_traceFn].color), LV_PART_MAIN);
+    lv_label_set_text(_tracePillLabel, buf);
+    lv_obj_remove_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
 }
 
 void GrapherApp::autoFit() {
@@ -3426,8 +3365,10 @@ void GrapherApp::handleToolbar(const KeyEvent& ev) {
             // instead of tracing an invisible y=0 line (no "y=nan").
             int tf = firstTraceableFunc(0, +1);
             if (tf < 0) {
-                if (_infoLabel)
-                    lv_label_set_text(_infoLabel, "Trace n/a: inequality region only");
+                if (_tracePill && _tracePillLabel) {
+                    lv_label_set_text(_tracePillLabel, "trace n/a: inequality");
+                    lv_obj_remove_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
+                }
                 break;
             }
             _focus = Focus::CONTENT;
@@ -3492,8 +3433,10 @@ void GrapherApp::handleGraphNav(const KeyEvent& ev) {
         // traceable curve; there, stay in Pan and say so.
         int tf = firstTraceableFunc(0, +1);
         if (tf < 0) {
-            if (_infoLabel)
-                lv_label_set_text(_infoLabel, "Trace n/a: inequality region only");
+            if (_tracePill && _tracePillLabel) {
+                lv_label_set_text(_tracePillLabel, "trace n/a: inequality");
+                lv_obj_remove_flag(_tracePill, LV_OBJ_FLAG_HIDDEN);
+            }
             return;
         }
         _grMode = GrMode::TRACE;
@@ -3786,21 +3729,20 @@ void GrapherApp::openCalcMenu() {
     }
     if (_calcMenuIdx < 0) _calcMenuIdx = 0;
 
-    // Create floating menu container centered on the graph area
-    _calcMenu = lv_obj_create(_graphArea);
+    // Create floating menu container. It belongs to the screen, not the graph
+    // area: on the 320x156 canvas the graph area is only ~59 px tall, so a
+    // graph-area child would be clipped before the sixth item could show.
+    _calcMenu = lv_obj_create(_screen);
     if (!_calcMenu) { _calcMenuOpen = false; return; }
 
-    // The graph area is only ~143px tall (SCREEN_H - BAR_H - TAB_H - TOOLBAR_H -
-    // INFO_BAR_H). The old 28px/row + 16 padding made a 184px menu that overflowed
-    // into the toolbar and info bar and hid the 6th item. 20px rows + 12 padding
-    // keep all CALC_MENU_ITEMS on-screen inside the graph area.
     int menuW = 180;
-    int menuH = CALC_MENU_ITEMS * 20 + 12;
-    int areaW = lv_obj_get_width(_graphArea);
-    int areaH = lv_obj_get_height(_graphArea);
+    const int availH = SCREEN_H - BAR_H - 8;
+    const int rowH = std::min(20, (availH - 12) / CALC_MENU_ITEMS);
+    const int menuH = CALC_MENU_ITEMS * rowH + 12;
 
     lv_obj_set_size(_calcMenu, menuW, menuH);
-    lv_obj_set_pos(_calcMenu, (areaW - menuW) / 2, (areaH - menuH) / 2);
+    lv_obj_set_pos(_calcMenu, (SCREEN_W - menuW) / 2,
+                   BAR_H + (SCREEN_H - BAR_H - menuH) / 2);
     lv_obj_set_style_bg_color(_calcMenu, lv_color_white(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(_calcMenu, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_border_color(_calcMenu, lv_color_hex(0x4A90E2), LV_PART_MAIN);
@@ -3816,7 +3758,7 @@ void GrapherApp::openCalcMenu() {
         lv_obj_t* row = lv_obj_create(_calcMenu);
         _calcMenuRows[i] = row;
         lv_obj_set_width(row, lv_pct(100));
-        lv_obj_set_height(row, 20);
+        lv_obj_set_height(row, rowH);
         lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(row, 4, LV_PART_MAIN);
         lv_obj_set_style_pad_left(row, 8, LV_PART_MAIN);

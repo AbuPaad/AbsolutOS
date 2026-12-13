@@ -1,3 +1,4 @@
+#include "../Config.h"
 #include "ui/Toolbox.h"
 /*
  * NeoCalculator - NumOS
@@ -29,6 +30,7 @@
  */
 
 #include "CalculusApp.h"
+#include "../ui/HelpOverlay.h"
 #include "../math/MathAST.h"
 #include "../math/cas/SymToAST.h"
 #include "../utils/HwUxProbe.h"
@@ -69,14 +71,14 @@ static constexpr uint32_t COL_DERIV_HEX   = 0xE05500;  // Orange for d/dx
 static constexpr uint32_t COL_INTEG_HEX   = 0x6A1B9A;  // Purple for ∫dx
 
 static constexpr int SCREEN_W  = 320;
-static constexpr int SCREEN_H  = 240;
+static constexpr int SCREEN_H  = SCREEN_HEIGHT;
 // Every region is inside the production 320 x 240 viewport.
 static constexpr int BAR_H = ui::StatusBar::HEIGHT + 1; // includes separator
 static constexpr int PAD = 6;
 static constexpr int TAB_H = 33;
 static constexpr int CONTENT_Y = BAR_H + TAB_H; // 58
-static constexpr int FOOTER_Y = 222;
-static constexpr int CONTENT_H = FOOTER_Y - CONTENT_Y; // 164
+static constexpr int CONTENT_BOTTOM = SCREEN_H - 2;
+static constexpr int CONTENT_H = CONTENT_BOTTOM - CONTENT_Y; // 96 on 320x156
 
 // ════════════════════════════════════════════════════════════════════════════
 // Constructor / Destructor
@@ -88,13 +90,11 @@ CalculusApp::CalculusApp()
     , _tabIntegral(nullptr)
     , _inputContainer(nullptr)
     , _inputTitle(nullptr)
-    , _inputHint(nullptr)
     , _computingContainer(nullptr)
     , _computingLabel(nullptr)
     , _resultContainer(nullptr)
     , _resultTitle(nullptr)
     , _resultFallback(nullptr)
-    , _resultHint(nullptr)
     , _originalLabel(nullptr)
     , _stepsContainer(nullptr)
     , _resultViewport(nullptr)
@@ -254,13 +254,11 @@ void CalculusApp::end() {
         _tabIntegral       = nullptr;
         _inputContainer    = nullptr;
         _inputTitle        = nullptr;
-        _inputHint         = nullptr;
         _computingContainer = nullptr;
         _computingLabel    = nullptr;
         _resultContainer   = nullptr;
         _resultTitle       = nullptr;
         _resultFallback    = nullptr;
-        _resultHint        = nullptr;
         _originalLabel     = nullptr;
         _stepsContainer    = nullptr;
         _inputPlaceholder = nullptr;
@@ -330,9 +328,6 @@ void CalculusApp::updateTabStyles() {
     }
     lv_obj_set_style_border_color(_inputContainer,
         lv_color_hex(_modeFocused ? 0xDDDDDD : accentColor()), 0);
-    lv_label_set_text(_inputHint, _modeFocused
-        ? LV_SYMBOL_LEFT "  " LV_SYMBOL_RIGHT " Mode     " LV_SYMBOL_DOWN " Edit"
-        : "EXE Calculate    VAR x    UP Mode");
     if (_modeFocused) _inputCanvas.stopCursorBlink();
     else if (_state == State::EDITING) _inputCanvas.startCursorBlink();
 }
@@ -396,9 +391,8 @@ void CalculusApp::createUI() {
     _inputCanvas.setAutoHeightEnabled(false);
     lv_obj_set_pos(_inputCanvas.obj(), 0, 0);
     lv_obj_set_size(_inputCanvas.obj(), SCREEN_W - 2*PAD - 6, CONTENT_H - 40);
-    _inputPlaceholder = label(inputViewport, "Enter expression", 14, 52);
+    _inputPlaceholder = label(inputViewport, "Enter expression", 14, 16);
     lv_obj_set_style_text_color(_inputPlaceholder, lv_color_hex(0x888888), 0);
-    _inputHint = label(_scr, "", PAD, FOOTER_Y + 2, &lv_font_montserrat_10);
 
     _computingContainer = panel(_scr, PAD, CONTENT_Y, SCREEN_W - 2*PAD, CONTENT_H);
     _computingLabel = label(_computingContainer, "Calculating...", 8, 60);
@@ -426,7 +420,6 @@ void CalculusApp::createUI() {
     _resultFallback = label(_resultViewport, "", 8, 5);
     lv_obj_set_width(_resultFallback, SCREEN_W - 2*PAD - 24);
     lv_label_set_long_mode(_resultFallback, LV_LABEL_LONG_WRAP);
-    _resultHint = label(_scr, "", PAD, FOOTER_Y + 2, &lv_font_montserrat_10);
 
     _stepsContainer = panel(_scr, PAD, CONTENT_Y + 4, SCREEN_W - 2*PAD, CONTENT_H - 10);
     lv_obj_set_flex_flow(_stepsContainer, LV_FLEX_FLOW_COLUMN);
@@ -435,6 +428,8 @@ void CalculusApp::createUI() {
     lv_obj_set_scroll_dir(_stepsContainer, LV_DIR_VER);
     updateTabStyles();
     hideAllContainers();
+
+    ui::HelpChip::create(_scr, SCREEN_W - 22, SCREEN_H - 18);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -446,8 +441,6 @@ void CalculusApp::hideAllContainers() {
     if (_computingContainer) lv_obj_add_flag(_computingContainer, LV_OBJ_FLAG_HIDDEN);
     if (_resultContainer)   lv_obj_add_flag(_resultContainer,   LV_OBJ_FLAG_HIDDEN);
     if (_stepsContainer)    lv_obj_add_flag(_stepsContainer,    LV_OBJ_FLAG_HIDDEN);
-    if (_inputHint) lv_obj_add_flag(_inputHint, LV_OBJ_FLAG_HIDDEN);
-    if (_resultHint) lv_obj_add_flag(_resultHint, LV_OBJ_FLAG_HIDDEN);
 
     _inputCanvas.stopCursorBlink();
 }
@@ -482,7 +475,6 @@ void CalculusApp::showInput() {
     updateTabStyles();
 
     lv_obj_remove_flag(_inputContainer, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(_inputHint, LV_OBJ_FLAG_HIDDEN);
     adjustInputHeight();
     if (!_modeFocused) _inputCanvas.startCursorBlink();
     lv_obj_invalidate(_scr);
@@ -517,7 +509,6 @@ void CalculusApp::showResult() {
     _modeFocused = false;
     updateTabStyles();
     buildResultDisplay();
-    lv_obj_remove_flag(_resultHint, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_remove_flag(_resultContainer, LV_OBJ_FLAG_HIDDEN);
     lv_obj_invalidate(_scr);
@@ -530,8 +521,6 @@ void CalculusApp::showSteps() {
     hideAllContainers();
     _state = State::STEPS;
     _statusBar.setTitle("Steps");
-    lv_label_set_text(_resultHint, LV_SYMBOL_UP " " LV_SYMBOL_DOWN " Scroll    EXE Result");
-    lv_obj_remove_flag(_resultHint, LV_OBJ_FLAG_HIDDEN);
     _stepScroll = 0;
 
     buildStepsDisplay();
@@ -1191,13 +1180,13 @@ void CalculusApp::buildResultDisplay() {
         vpam::calculateLayoutChecked(*_originalRow, _originalCanvas.normalMetrics());
         _originalCanvas.invalidate();
         int previewH = mathObjectHeightPx(_originalRow->layout(), _originalCanvas.normalMetrics(), 8);
-        previewH = std::max(48, std::min(72, previewH));
+        previewH = std::max(20, std::min(32, previewH));
         lv_obj_set_height(_originalViewport, previewH);
         lv_obj_set_height(_originalCanvas.obj(), previewH);
-        lv_obj_set_y(_resultSeparator, previewH + 3);
-        lv_obj_set_y(_resultTitle, previewH + 8);
-        lv_obj_set_y(_resultViewport, previewH + 28);
-        lv_obj_set_height(_resultViewport, 150 - previewH - 28);
+        lv_obj_set_y(_resultSeparator, previewH + 2);
+        lv_obj_set_y(_resultTitle, previewH + 5);
+        lv_obj_set_y(_resultViewport, previewH + 20);
+        lv_obj_set_height(_resultViewport, (CONTENT_H - 10) - (previewH + 20) - 2);
     }
 
     lv_obj_set_style_text_color(_resultTitle, lv_color_hex(accentColor()), 0);
@@ -1206,9 +1195,6 @@ void CalculusApp::buildResultDisplay() {
         ? "Derivative  f'(%c)" : "Antiderivative  F(%c)", _variable);
     lv_label_set_text(_resultTitle, _giacResult.unevaluated
         ? (_calcMode == CalcMode::INTEGRAL ? "Integral unevaluated" : "Derivative unevaluated") : title);
-    lv_label_set_text(_resultHint, _tutorStatus == TutorStatus::Agreed
-        ? "EXE Edit    AC Clear    TOOLS Steps"
-        : "EXE Edit    AC Clear    SHIFT 1/2 Mode");
 
     if (!_giacResult.ok()) {
         const char* title = "Calculation failed";
@@ -1220,9 +1206,9 @@ void CalculusApp::buildResultDisplay() {
                 title = "Undefined"; message = "Check the expression's domain."; break;
             case numos::MathEngineStatus::Unsupported:
                 title = "Input limit"; message = "Use a shorter or simpler expression."; break;
-            case numos::MathEngineStatus::OutOfMemory:
-                title = "Memory full"; message = "Clear the input and try again."; break;
-            default: break;
+        case numos::MathEngineStatus::OutOfMemory:
+            title = "Memory full"; message = "Clear the input and try again."; break;
+        default: break;
         }
         lv_label_set_text(_resultTitle, title);
         lv_label_set_text(_resultFallback, message);
@@ -1250,8 +1236,6 @@ void CalculusApp::buildResultDisplay() {
         const int viewportH = lv_obj_get_height(_resultViewport);
         lv_obj_set_height(_resultCanvas.obj(), std::max(height, viewportH - 2));
         _resultCanvas.invalidate();
-        if (height > lv_obj_get_height(_resultViewport) || _resultRow->layout().width > SCREEN_W - 36)
-            lv_label_set_text(_resultHint, "SHIFT " LV_SYMBOL_LEFT " " LV_SYMBOL_RIGHT " " LV_SYMBOL_UP " " LV_SYMBOL_DOWN " Scroll    EXE Edit    AC Clear");
         _resultKind = ResultKind::Structured;
         return;
     }

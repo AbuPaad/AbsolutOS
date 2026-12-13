@@ -156,5 +156,12 @@ does not assert one resolved source hash.
 source in this repository. The generated font files record the invoking script
 and retain the font licenses that govern their embedded font data.
 
+### TCA9555 (I²C port expander driver)
+
+`lib/TCA9555` vendors Rob Tillaart's Arduino TCA9555 library, version 0.4.4,
+licensed MIT. It is used by the CAM bench keypad scanner
+(`src/drivers/Keyboard.cpp`, SDA 47 / SCL 6 / INT 14). The license text is in
+`lib/TCA9555/LICENSE`; upstream: https://github.com/RobTillaart/TCA9555 .
+
 Other ESP-IDF/Arduino/PlatformIO framework components are obtained by the
 selected toolchain and are not represented as vendored NumOS source.

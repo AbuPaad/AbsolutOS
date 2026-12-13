@@ -69,7 +69,6 @@ private:
     lv_obj_t* _screen = nullptr;
     lv_obj_t* _title = nullptr;
     lv_obj_t* _body = nullptr;
-    lv_obj_t* _hint = nullptr;
     lv_obj_t* _variableMenu = nullptr;
     ui::StatusBar _statusBar;
     std::array<lv_obj_t*, 5> _rows{};

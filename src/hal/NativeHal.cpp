@@ -1,4 +1,5 @@
 #include "ui/Toolbox.h"
+#include "../Config.h"
 /*
  * NeoCalculator - NumOS
  * Copyright (C) 2026 Juan Ramon
@@ -120,10 +121,12 @@
 #include "../input/KeyCodes.h"
 #include "../input/LvglKeypad.h"
 #include "../input/KeyboardManager.h"
+#include "../ui/HelpOverlay.h"
 #include "../input/KeySemanticResolver.h"
 #include "../input/PhysicalKeyRoute.h"
 #include "../input/generated/ProductionKeypadMap.generated.h"
 #include "../apps/CalculationApp.h"
+#include "../apps/ExpressionsApp.h"   // MATH-OUT-02: library + embedded editor
 #include "../apps/CalculusApp.h"
 #include "../apps/EquationsApp.h"
 #include "../apps/SettingsApp.h"          // Phase 5A: emulator-safe LVGL-native app
@@ -133,6 +136,8 @@
 #include "../apps/RegressionApp.h"        // Phase 7C: LVGL-only, pure-math (no CAS/HW)
 #include "../apps/GrapherApp.h"           // Phase 8G: LVGL-native grapher (RPN pipeline; no Giac/CAS)
 #include "../apps/MathRenderVisualTestApp.h" // Candidate-only renderer verification
+#include "../apps/AiApp.h"
+#include "../apps/GamesApp.h"
 #if defined(NUMOS_NEO_APP_SMOKE)
 #include "../apps/NeoLanguageApp.h"        // GIAC-N01 opt-in lifecycle smoke only
 #endif
@@ -176,14 +181,15 @@ void DisplayDriver::lvglFlushCb(lv_display_t*, const lv_area_t*, uint8_t*) {}
 // ════════════════════════════════════════════════════════════════════════════
 // Constantes
 //
-// SCREEN_W/H son la resolucion LOGICA del dispositivo (ILI9341 320×240). NUNCA
-// cambian: la textura LVGL y el "logical size" del renderer se fijan a este
-// tamaño para que el emulador presente exactamente el mismo sistema de
-// coordenadas que el firmware. El escalado a la ventana del PC lo gestiona SDL
-// (logical size + integer scale), NO el codigo de dibujo de formulas.
+// SCREEN_W/H son la resolucion LOGICA del dispositivo, tomada de Config.h
+// (320×156 en el shell fx-82; 320×240 sin recorte). NUNCA se fijan aquí: la
+// textura LVGL y el "logical size" del renderer siguen el mismo valor para que
+// el emulador presente exactamente el mismo sistema de coordenadas que el
+// firmware. El escalado a la ventana del PC lo gestiona SDL (logical size +
+// integer scale), NO el codigo de dibujo de formulas.
 // ════════════════════════════════════════════════════════════════════════════
-static constexpr int SCREEN_W             = 320;  // ancho logico (NO tocar)
-static constexpr int SCREEN_H             = 240;  // alto  logico (NO tocar)
+static constexpr int SCREEN_W             = SCREEN_WIDTH;
+static constexpr int SCREEN_H             = SCREEN_HEIGHT;
 #ifdef __EMSCRIPTEN__
 static constexpr int DEFAULT_WINDOW_SCALE = 1;    // canvas backing store 320×240
 #else
@@ -254,7 +260,10 @@ enum class AppMode : uint8_t {
     SEQUENCES,      // Secuencias (LVGL-native; Phase 7A, emulador)
     REGRESSION,     // Regresion (LVGL-native; Phase 7C, emulador)
     GRAPHER,        // Grapher (LVGL-native; Phase 8G, emulador)
+    AI_WRAPPER,     // AI wrapper (LVGL-native)
+    GAMES,          // PICO-8 / Game Boy front-end (LVGL-native)
     MATH_VISUAL,    // Full MathRenderer verification canvas
+    EXPRESSIONS,    // MATH-OUT-02: saved-expression library + USB export
 #if defined(NUMOS_NEO_APP_SMOKE)
     NEO_LANGUAGE    // Opt-in: excluded from the normal emulator whitelist
 #endif
@@ -335,6 +344,11 @@ static DisplayDriver    g_displayStub;        // Stub para MainMenu
 static SplashScreen*    g_splash  = nullptr;
 static MainMenu*        g_menu    = nullptr;
 static CalculationApp*  g_calcApp = nullptr;
+static ExpressionsApp*  g_exprApp = nullptr;   // MATH-OUT-02 (emulador)
+static ui::HelpOverlay  g_help;
+static int              g_activeAppId = -1;
+static AiApp*           g_aiApp = nullptr;
+static GamesApp*        g_gamesApp = nullptr;
 static CalculusApp*      g_calculusApp = nullptr;
 static EquationsApp*     g_equationsApp = nullptr;
 static SettingsApp*     g_settingsApp = nullptr;   // Phase 5A (emulador)
@@ -739,6 +753,35 @@ static void dispatchEvent(const KeyEvent& event, bool isDown)
     }
     if(ui::toolbox::handle(modalEvent))return;
 
+    // GLOBAL: SHIFT+8 opens the help page; AC closes it. SHIFT+7 opens the
+    // active app's toolbox. The emulator has its own dispatch (SystemApp is not
+    // compiled into NATIVE_SIM), so the chords are handled here first.
+    if (action == KeyAction::PRESS) {
+        auto& km = vpam::KeyboardManager::instance();
+        if (km.isShift() && kc == KeyCode::NUM_8) {
+            if (!g_help.isOpen()) g_help.open(lv_screen_active(), g_activeAppId);
+            km.reset();
+            return;
+        }
+        if (km.isShift() && kc == KeyCode::NUM_7) {
+            // SHIFT+7 = global toolbox: replay it as the toolbox key so each
+            // app's existing handler opens its context-aware picker.
+            KeyEvent tool = event;
+            tool.code = KeyCode::TOOLBOX;
+            tool.semanticId = 0;
+            tool.text = nullptr;
+            tool.action = KeyAction::PRESS;
+            km.reset();
+            dispatchEvent(tool, true);
+            return;
+        }
+        if (g_help.isOpen() && kc == KeyCode::AC) {
+            g_help.close();
+            km.reset();
+            return;
+        }
+    }
+
     // Public logical input uses HOME directly; desktop aliases still use MODE.
     // Match the production global HOME boundary before dispatching to an app.
     if (kc == KeyCode::HOME) {
@@ -763,6 +806,8 @@ static void dispatchEvent(const KeyEvent& event, bool isDown)
                 consumed = g_calculusApp && g_calculusApp->navigateBack(); break;
             case AppMode::SETTINGS:
                 consumed = g_settingsApp && g_settingsApp->navigateBack(); break;
+            case AppMode::EXPRESSIONS:
+                consumed = g_exprApp && g_exprApp->navigateBack(); break;
             default: break;
         }
         if (!consumed) returnToMenu();
@@ -776,7 +821,8 @@ static void dispatchEvent(const KeyEvent& event, bool isDown)
     const bool appOwnsModifiers =
         g_mode == AppMode::CALCULATION ||
         g_mode == AppMode::CALCULUS ||
-        g_mode == AppMode::EQUATIONS;
+        g_mode == AppMode::EQUATIONS ||
+        g_mode == AppMode::EXPRESSIONS;
     if (isDown && !appOwnsModifiers && kc == KeyCode::SHIFT) {
         vpam::KeyboardManager::instance().pressShift();
         return;
@@ -829,6 +875,17 @@ static void dispatchEvent(const KeyEvent& event, bool isDown)
                 // el indev necesita un par PRESS+RELEASE para disparar CLICKED.
                 LvglKeypad::pushKey(kc, true);    // PRESS
                 LvglKeypad::pushKey(kc, false);   // RELEASE (dispara CLICKED)
+            }
+            break;
+
+        case AppMode::EXPRESSIONS:
+            if (isDown && kc == KeyCode::MODE) {
+                returnToMenu();
+                break;
+            }
+            if (g_exprApp) {
+                KeyEvent ke = event;
+                g_exprApp->handleKey(ke);
             }
             break;
 
@@ -951,6 +1008,30 @@ static void dispatchEvent(const KeyEvent& event, bool isDown)
             if (g_grapherApp) {
                 KeyEvent ke = event;
                 g_grapherApp->handleKey(ke);
+            }
+            break;
+
+        case AppMode::AI_WRAPPER:
+            if (isDown && kc == KeyCode::MODE) {
+                returnToMenu();
+                break;
+            }
+            if (g_aiApp) {
+                KeyEvent ke = event;
+                g_aiApp->handleKey(ke);
+                if (g_aiApp->consumeExitRequest()) returnToMenu();
+            }
+            break;
+
+        case AppMode::GAMES:
+            if (isDown && kc == KeyCode::MODE) {
+                returnToMenu();
+                break;
+            }
+            if (g_gamesApp) {
+                KeyEvent ke = event;
+                g_gamesApp->handleKey(ke);
+                if (g_gamesApp->consumeExitRequest()) returnToMenu();
             }
             break;
 
@@ -1230,7 +1311,11 @@ static void transitionToMenu()
     // el objeto (sin begin(), para no agotar el heap LVGL al arranque); su pantalla
     // se crea en el primer load() (GrapherApp::load() llama a begin() si hace falta).
     g_grapherApp = new GrapherApp();
+    g_aiApp = new AiApp();
+    g_gamesApp = new GamesApp();
     g_mathVisualApp = new MathRenderVisualTestApp();
+    // MATH-OUT-02: lazy screen, like Settings/Sequences.
+    g_exprApp = new ExpressionsApp();
 #if defined(NUMOS_NEO_APP_SMOKE)
     // Opt-in only: the full Neo stack still contains native file() routes
     // outside the emulator LittleFS sandbox. This smoke never invokes them.
@@ -1257,6 +1342,8 @@ static void launchApp(int appId)
 {
     std::printf("[APP] Lanzando app %d\n", appId);
     ++g_appLaunchCount;
+    g_activeAppId = appId;
+    g_help.close();
 
     // Si volvimos al menu hace poco y aun queda un teardown diferido, resuelvelo
     // antes de lanzar otra app (no dejar la pantalla anterior a medias).
@@ -1325,6 +1412,14 @@ static void launchApp(int appId)
             }
             break;
 
+        case 25: // MATH-OUT-02: expression library + embedded calculator editor
+            if (g_exprApp) {
+                g_exprApp->load();
+                g_mode = AppMode::EXPRESSIONS;
+                std::printf("[APP] ExpressionsApp activa\n");
+            }
+            break;
+
         case 20: // Full MathRenderer verification app
             if (g_mathVisualApp) {
                 g_mathVisualApp->load();
@@ -1350,6 +1445,22 @@ static void launchApp(int appId)
             }
             break;
 #endif
+
+        case 23: // AI wrapper
+            if (g_aiApp) {
+                g_aiApp->load();
+                g_mode = AppMode::AI_WRAPPER;
+                std::printf("[APP] AiApp activa\n");
+            }
+            break;
+
+        case 24: // Games front-end
+            if (g_gamesApp) {
+                g_gamesApp->load();
+                g_mode = AppMode::GAMES;
+                std::printf("[APP] GamesApp activa\n");
+            }
+            break;
 
         case APPID_MATH_SHOWCASE: // Math Showcase (solo emulador)
             showcaseLoad();
@@ -1410,6 +1521,16 @@ static void performAppTeardown(AppMode m)
             // Phase 8G: GrapherApp::load() vuelve a llamar begin() perezosamente.
             if (g_grapherApp) g_grapherApp->end();
             break;
+        case AppMode::EXPRESSIONS:
+            // MATH-OUT-02: ExpressionsApp::load() calls begin() lazily.
+            if (g_exprApp) g_exprApp->end();
+            break;
+        case AppMode::AI_WRAPPER:
+            if (g_aiApp) g_aiApp->end();
+            break;
+        case AppMode::GAMES:
+            if (g_gamesApp) g_gamesApp->end();
+            break;
         case AppMode::MATH_VISUAL:
             if (g_mathVisualApp) g_mathVisualApp->end();
             break;
@@ -1455,6 +1576,8 @@ static void returnToMenu()
 {
     ++g_menuReturnCount;
     std::printf("[APP] Volviendo al launcher\n");
+    g_help.close();
+    g_activeAppId = -1;
 
     // Salvaguarda: si quedara un teardown pendiente de una vuelta anterior,
     // resuelvelo antes de agendar el nuevo (no deberia ocurrir en uso normal).
@@ -2050,11 +2173,15 @@ static const char* canonicalAppName(const std::string& name)
         lc == "showcase")                         return "MathShowcase";    // Phase 5A
     if (lc == "mathvisual" || lc == "math_visual" ||
         lc == "visual")                           return "Math Visual";
+    if (lc == "expressions" || lc == "exprs" ||
+        lc == "expr")                             return "Expressions";
     if (lc == "statistics" || lc == "stats")      return "Statistics";      // Phase 6A
     if (lc == "probability" || lc == "prob")      return "Probability";     // Phase 6A
     if (lc == "sequences" || lc == "seq")         return "Sequences";       // Phase 7A
     if (lc == "regression" || lc == "reg")        return "Regression";      // Phase 7C
     if (lc == "grapher" || lc == "graph")         return "Grapher";         // Phase 8G
+    if (lc == "ai" || lc == "aiwrapper")          return "AI";
+    if (lc == "games" || lc == "game")            return "Games";
 #if defined(NUMOS_NEO_APP_SMOKE)
     if (lc == "neolanguage" || lc == "neolang" || lc == "neo")
                                                     return "NeoLanguage";
@@ -2078,7 +2205,10 @@ static int scriptAppNameToId(const std::string& name)
     if (lc == "sequences" || lc == "seq")                             return 7;   // Phase 7A
     if (lc == "regression" || lc == "reg")                            return 6;   // Phase 7C
     if (lc == "grapher" || lc == "graph")                             return 1;   // Phase 8G
+    if (lc == "ai" || lc == "aiwrapper")                              return 23;
+    if (lc == "games" || lc == "game")                                return 24;
     if (lc == "settings")                                             return 10;
+    if (lc == "expressions" || lc == "exprs" || lc == "expr")         return 25;
 #if defined(NUMOS_NEO_APP_SMOKE)
     if (lc == "neolanguage" || lc == "neolang" || lc == "neo")         return 18;
 #endif
@@ -2200,7 +2330,7 @@ static bool loadScript(const char* path)
             if (iss >> extra)   return scriptErr(path, lineNo, "open_app: demasiados argumentos");
             int id = scriptAppNameToId(name);
             if (id < 0) return scriptErr(path, lineNo,
-                                         "open_app: app no lanzable (Calculation|Grapher|Statistics|Probability|Sequences|Regression|Settings|MathShowcase)");
+                                         "open_app: app no lanzable (Calculation|Grapher|Statistics|Probability|Sequences|Regression|Settings|Expressions|MathShowcase)");
             sc.type   = ScriptCmdType::OpenApp;
             sc.waitN  = id;
             const char* canon = canonicalAppName(name);
@@ -2212,7 +2342,7 @@ static bool loadScript(const char* path)
             if (iss >> extra)   return scriptErr(path, lineNo, "assert_app: demasiados argumentos");
             const char* canon = canonicalAppName(name);
             if (!canon) return scriptErr(path, lineNo,
-                                         "assert_app: app desconocida (Calculation|Grapher|Menu|Splash|Statistics|Probability|Sequences|Regression|Settings|MathShowcase)");
+                                         "assert_app: app desconocida (Calculation|Grapher|Menu|Splash|Statistics|Probability|Sequences|Regression|Settings|Expressions|MathShowcase)");
             sc.type   = ScriptCmdType::AssertApp;
             sc.strArg = canon;
         }
@@ -2948,7 +3078,10 @@ static const char* activeAppName()
          : (g_mode == AppMode::SEQUENCES)     ? "Sequences"
          : (g_mode == AppMode::REGRESSION)    ? "Regression"
          : (g_mode == AppMode::GRAPHER)       ? "Grapher"
+         : (g_mode == AppMode::AI_WRAPPER)    ? "AI"
+         : (g_mode == AppMode::GAMES)         ? "Games"
          : (g_mode == AppMode::MATH_VISUAL)   ? "Math Visual"
+         : (g_mode == AppMode::EXPRESSIONS)   ? "Expressions"
          : (g_mode == AppMode::EQUATIONS)     ? "Equations"
          : (g_mode == AppMode::CALCULUS)      ? "Calculus"
 #if defined(NUMOS_NEO_APP_SMOKE)
@@ -4450,6 +4583,12 @@ static void emulatorRunFrame()
 
         if (g_mode == AppMode::EQUATIONS && g_equationsApp) {
             g_equationsApp->update();
+        }
+        if (g_mode == AppMode::AI_WRAPPER && g_aiApp) {
+            g_aiApp->update();
+        }
+        if (g_mode == AppMode::GAMES && g_gamesApp) {
+            g_gamesApp->update();
         }
         if (g_menu) g_menu->refreshModifier();
         ui::StatusBar::refreshActiveModifier();

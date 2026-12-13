@@ -36,13 +36,17 @@
 #include "math/EquationSolver.h"
 #include "math/StepLogger.h"
 #include "ui/GraphView.h"
+#include "ui/HelpOverlay.h"
 #include "ui/Icons.h"
 #include "ui/MainMenu.h"
 #include "input/LvglKeypad.h"
 #include "apps/CalculationApp.h"
+#include "apps/ExpressionsApp.h"
 #include "apps/GrapherApp.h"
 #include "apps/EquationsApp.h"
 #include "apps/CalculusApp.h"
+#include "apps/AiApp.h"
+#include "apps/GamesApp.h"
 #include "apps/SettingsApp.h"
 #include "apps/StatisticsApp.h"
 #include "apps/ProbabilityApp.h"
@@ -95,10 +99,13 @@ enum class Mode : uint8_t {
     APP_OPTICS_LAB,      // 2D optical ray-tracing simulator
     APP_NEO_LANGUAGE,    // NeoLanguage compiler frontend IDE
     APP_FRACTAL,         // Mandelbrot Fractal Explorer
+    APP_AI_WRAPPER,      // AI wrapper (ask / capture / answer)
+    APP_GAMES,           // PICO-8 / Game Boy front-end
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     APP_MATH_VISUAL,     // Math renderer hardware verification screen
 #endif
     APP_SETTINGS,      // Settings (placeholder)
+    APP_EXPRESSIONS,   // Saved-expression library + USB export
     STEP_VIEW          // Step-by-step view
 };
 
@@ -167,6 +174,9 @@ private:
     OpticsLabApp*      _opticsLabApp;
     NeoLanguageApp*    _neoLangApp;
     FractalApp*        _fractalApp;
+    AiApp*             _aiApp;
+    GamesApp*          _gamesApp;
+    ExpressionsApp*    _exprApp;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     MathRenderVisualTestApp* _mathVisualApp;
 #endif
@@ -202,6 +212,10 @@ private:
     int _menuScrollOffset;
     bool _redraw;
     bool _filesystemMounted = false;
+
+    // Global help page (SHIFT+7) and the app whose page is shown.
+    ui::HelpOverlay _help;
+    int _activeAppId = -1;
 
     // ── Initialization ──
     void initApps();

@@ -66,7 +66,11 @@ uint8_t setting_brightness = 96;
 #include "demo/DemoLiveness.h"
 #endif
 
-#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0
+// UART0 backend: only alias Serial when the Arduino core has moved the USB
+// endpoint onto Serial and UART0 is Serial0. When CDC-on-boot is off,
+// NUMOS_SERIAL already IS Serial and redefining it would recurse.
+#if defined(NUMOS_SERIAL_BACKEND_UART0) && NUMOS_SERIAL_BACKEND_UART0 && \
+    defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
 #define Serial NUMOS_SERIAL
 #endif
 
@@ -340,6 +344,12 @@ void setup() {
     // Deliberate GPIO ownership point. Safe startup leaves every matrix pin
     // untouched until the complete generated mapping is compiled.
     g_keypad.begin();
+#else
+    // TCA9555 path: without this call the driver stays uninitialised (no
+    // Wire.begin(47, 6), no /INT attach) and every key is silently dead.
+    g_keypad.begin();
+    Serial.printf("[KBD] TCA9555 %s\n",
+                  g_keypad.initialized() ? "ready" : "not found");
 #endif
 
     // -- 7b. Splash teardown (MT-03) --

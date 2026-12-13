@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "../Config.h"
 #include <lvgl.h>
 
 #include "../input/KeyCodes.h"
@@ -24,7 +25,7 @@ public:
 
 private:
     static constexpr int16_t SCREEN_W = 320;
-    static constexpr int16_t SCREEN_H = 240;
+    static constexpr int16_t SCREEN_H = SCREEN_HEIGHT;
     static constexpr int16_t PAD = 8;
     static constexpr int16_t CANVAS_W = SCREEN_W - 2 * PAD;
     static constexpr int16_t CANVAS_Y = 54;

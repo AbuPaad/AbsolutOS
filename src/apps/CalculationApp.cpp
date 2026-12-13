@@ -32,6 +32,7 @@
  */
 
 #include "CalculationApp.h"
+#include "../ui/HelpOverlay.h"
 #include "../math/tutor/Locale.h"
 #include "../math/AngleModeRuntime.h"
 #include "../input/KeyCodes.h"
@@ -57,7 +58,7 @@ static constexpr uint32_t COL_SEP_HEX    = 0x333333;   // Gris separador
 
 // ── Dimensiones ──
 static constexpr int SCREEN_W      = 320;
-static constexpr int SCREEN_H      = 240;
+static constexpr int SCREEN_H      = SCREEN_HEIGHT;
 static constexpr int BAR_H         = ui::StatusBar::HEIGHT + 1;  // 24 + 1 separator
 static constexpr int PAD           = 6;     // Safety margin on all edges
 static constexpr int CONTENT_TOP   = BAR_H;                     // y = 25: top of content area
@@ -110,6 +111,52 @@ void CalculationApp::begin() {
 
     createUI();
     resetExpression();
+    if (_pendingRoot) {
+        vpam::NodePtr pending = std::move(_pendingRoot);
+        adoptExpression(std::move(pending));
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// adoptExpression / rootNode / setScreenTitle — embedded-editor surface
+//
+// ExpressionsApp drives this app through these calls. Nothing here changes
+// APP_CALCULATION behaviour: the methods only replace the tree/title earlier
+// than a user would.
+// ════════════════════════════════════════════════════════════════════════════
+
+void CalculationApp::adoptExpression(vpam::NodePtr root) {
+    if (!_screen) {              // deferred: begin() applies it after reset
+        _pendingRoot = std::move(root);
+        return;
+    }
+    clearResult();
+    _historyIndex = -1;
+    if (!root) {
+        resetExpression();
+        return;
+    }
+    // numast always stores a root row; wrap defensively for other callers so
+    // the cursor always has a row to live in.
+    if (root->type() != vpam::NodeType::Row) {
+        vpam::NodePtr row = vpam::makeRow();
+        static_cast<vpam::NodeRow*>(row.get())->appendChild(std::move(root));
+        root = std::move(row);
+    }
+    _rootNode = std::move(root);
+    _rootRow = static_cast<vpam::NodeRow*>(_rootNode.get());
+    _cursor.init(_rootRow);
+    _mathCanvas.setExpression(_rootRow, &_cursor);
+    _mathCanvas.resetCursorBlink();
+    refreshExpression();
+}
+
+void CalculationApp::setScreenTitle(const std::string& title) {
+    _title = title.empty() ? std::string("Calculation") : title;
+    if (_screen) {
+        _statusBar.setTitle(_title.c_str());
+        _statusBar.update();
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -154,6 +201,7 @@ void CalculationApp::end() {
 
 void CalculationApp::load() {
     if (!_screen) begin();
+    _statusBar.setTitle(_title.c_str());
     lv_screen_load_anim(_screen, LV_SCREEN_LOAD_ANIM_FADE_IN, 200, 0, false);
     _mathCanvas.startCursorBlink();
     _statusBar.update();
@@ -175,7 +223,7 @@ void CalculationApp::createUI() {
 
     // ── StatusBar global (24 px + 1 px separador) ──
     _statusBar.create(_screen);
-    _statusBar.setTitle("Calculation");
+    _statusBar.setTitle(_title.c_str());
     _statusBar.setBatteryLevel(100);
 
     // ── MathCanvas — Expression (full-area, vertically centered in edit mode) ──
@@ -210,6 +258,8 @@ void CalculationApp::createUI() {
     lv_obj_set_size(_resultCanvas.obj(), CONTENT_W, CONTENT_FULL_H);
     lv_obj_add_style(_resultCanvas.obj(), &ui::style_math_primary, LV_PART_MAIN);
     lv_obj_add_flag(_resultCanvas.obj(), LV_OBJ_FLAG_HIDDEN);
+
+    ui::HelpChip::create(_screen, SCREEN_W - 22, SCREEN_H - 18);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1943,7 +1993,7 @@ void CalculationApp::openFormatMenu(bool pickDigits,bool pickUnits,bool pickComp
     _formatMenu = lv_obj_create(_screen);
     lv_obj_remove_style_all(_formatMenu);
     lv_obj_set_pos(_formatMenu, 0, 24);
-    lv_obj_set_size(_formatMenu, 320, 216);
+    lv_obj_set_size(_formatMenu, SCREEN_W, SCREEN_H - 24);
     lv_obj_remove_flag(_formatMenu, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(_formatMenu, lv_color_hex(0x14243B), 0);
     lv_obj_set_style_bg_opa(_formatMenu, LV_OPA_40, 0);
@@ -1953,7 +2003,7 @@ void CalculationApp::openFormatMenu(bool pickDigits,bool pickUnits,bool pickComp
     const int rowHeight=pickUnits?40:24;
     const int visibleRows = std::min<int>(pickUnits?3:5, _formatChoiceCount);
     const int panelHeight = 82 + visibleRows * rowHeight;
-    lv_obj_set_pos(panel, 8, (216 - panelHeight) / 2);
+    lv_obj_set_pos(panel, 8, (SCREEN_H - 24 - panelHeight) / 2);
     lv_obj_set_size(panel, 304, panelHeight);
     lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(panel, lv_color_white(), 0);

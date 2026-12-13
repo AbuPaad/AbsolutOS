@@ -37,7 +37,7 @@ struct Spelling {std::string_view display,cas;};
 // letters distinct from constants through evaluation, Ans, storage and recall.
 // These are valid single-letter identifiers, never private names in the UI.
 inline constexpr Spelling kReserved[] = {
-    {"e",u8"𝑒"},{"i",u8"𝑖"},{"I",u8"𝐼"},{u8"π",u8"𝜋"}
+    {"e","𝑒"},{"i","𝑖"},{"I","𝐼"},{"π","𝜋"}
 };
 inline std::string_view toCas(std::string_view text) {
     for(const auto& s:kReserved)if(s.display==text)return s.cas;

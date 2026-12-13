@@ -3,7 +3,7 @@
 #if NUMOS_PRODUCTION_DEMO_PROFILE && defined(ARDUINO)
 
 #include <Arduino.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #include <cstring>
 #include <esp_heap_caps.h>
 #include <lvgl.h>

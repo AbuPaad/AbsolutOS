@@ -1,0 +1,22 @@
+# NumOS CAM 16 MB flash layout — dual OTA slots + LittleFS.
+#
+# The CAM image grew past the Arduino core's default 6.5 MiB app slot after the
+# AI / game-engine imports. This table keeps OTA (dual-bank) while giving each
+# slot 7.25 MiB, which fits the current 7.19 MB image with ~410 KiB headroom.
+#
+#   nvs        0x9000    20 KiB
+#   otadata    0xE000     8 KiB
+#   app0       0x10000  7.25 MiB  (ota_0)
+#   app1       0x750000 7.25 MiB  (ota_1)
+#   spiffs     0xE90000 1.4375 MiB (FATFS, mounted by its "spiffs" label; also
+#                                   exposed to a host over USB MSC)
+#
+#   20 + 8 + 7424 + 7424 + 1472 KiB = 16,348 KiB, plus bootloader/table = 16 MiB.
+#
+# Flashing this table repartitions flash and WIPES the existing LittleFS.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xE000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x740000,
+app1,     app,  ota_1,   0x750000, 0x740000,
+spiffs,   data, fat,     0xE90000, 0x170000,

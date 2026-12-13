@@ -1,6 +1,6 @@
 #include "ToolboxStore.h"
 #ifdef ARDUINO
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #else
 #include "hal/FileSystem.h"
 #endif

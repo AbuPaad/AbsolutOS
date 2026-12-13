@@ -26,6 +26,7 @@
  */
 #pragma once
 
+#include "../Config.h"
 #include <lvgl.h>
 #include <vector>
 #include "../math/MathAST.h"
@@ -97,7 +98,7 @@ private:
     // ── Constants ────────────────────────────────────────────────────
     static constexpr int MAX_FUNCS    = 6;
     static constexpr int SCREEN_W     = 320;
-    static constexpr int SCREEN_H     = 240;
+    static constexpr int SCREEN_H     = SCREEN_HEIGHT;
     static constexpr int BAR_H        = 25;   // StatusBar::HEIGHT + 1
     static constexpr int TAB_H        = 28;   // Tab header strip
     static constexpr int TOOLBAR_H    = 24;   // Graph toolbar strip
@@ -180,7 +181,6 @@ private:
     vpam::CursorController _exprCursor[MAX_FUNCS];  // Cursor per slot
     lv_obj_t*       _addRow;
     lv_obj_t*       _addLabel;
-    lv_obj_t*       _exprHint;
     lv_obj_t*       _plotBtn;           // "Draw graph"
     lv_obj_t*       _tableBtn;          // "Show table"
     lv_obj_t*       _tplBtns[MAX_FUNCS]; // Per-row "Templates" buttons
@@ -217,9 +217,6 @@ private:
     lv_obj_t*       _tracePill;         // Floating bottom pill container
     lv_obj_t*       _tracePillDot;      // Color dot in pill
     lv_obj_t*       _tracePillLabel;    // "x: ... y: ..." label in pill
-    lv_obj_t*       _infoBar;           // bottom bar
-    lv_obj_t*       _infoLabel;
-    lv_obj_t*       _modeBadge;         // Mode indicator "[Trace]" / "[Pan]"
 
     // ── Calculate menu (floating overlay) ────────────────────────────
     static constexpr int CALC_MENU_ITEMS = 6;  // +1 for "Draw Tangent"

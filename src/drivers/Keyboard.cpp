@@ -207,6 +207,10 @@ uint16_t Keyboard::diagnosticActiveColumns(const uint8_t row) const {
 
 #else
 
+#include <cstring>
+#include "../lib/TCA9555/TCA9555.h"
+#include "../input/KeyboardManager.h"
+
 // ── Keymap 5×10 ───────────────────────────────────────────────────────────────
 //
 // Diseño visual de las 15 teclas ACTUALMENTE CABLEADAS (cols 0-2):
@@ -219,73 +223,177 @@ uint16_t Keyboard::diagnosticActiveColumns(const uint8_t row) const {
 //  R3 (GPIO 42)   0          AC         ENTER
 //  R4 (GPIO 40)   +           -           ×
 //
-// Full 5×10 planned layout (C3-C9):
-//   R0 top row:  SHIFT ALPHA MODE SETUP F1 F2 F3 F4 F5 EXE
-//   Top row function keys F1-F5 mapped to C4-C8.
-//   Physical '<' key → EXE (Execute/Solve) at C9.
-//   Physical Enter → ENTER (Place/Select) remains at R3C2.
+// Key mapping for the 9x6 matrix, transcribed from keypad-map.json v1
+// (9 sensed rows x 6 driven columns, indexed [row][col]).
 //
+// TODO(human): four primary cells carry a command-style label in the JSON with no
+// KeyCode behind it yet, so they read NONE here until the action is implemented:
+//   [1][4] k11 x^-1 (reciprocal)   [3][2] k21 hyp      [4][1] k26 ENG      [4][5] k30 M+
+// [5][5]..[8][5] are unpopulated on the physical keypad.
+
 const KeyCode Keyboard::_map[Keyboard::ROWS][Keyboard::COLS] = {
-    // C0          C1          C2          C3          C4
-    // C5          C6          C7          C8          C9
-    { KeyCode::NUM_7, KeyCode::NUM_8, KeyCode::NUM_9,
-      KeyCode::SETUP, KeyCode::F1,    KeyCode::F2,
-      KeyCode::F3,    KeyCode::F4,    KeyCode::F5,    KeyCode::EXE  },  // Row 0
-
-    { KeyCode::NUM_4, KeyCode::NUM_5, KeyCode::NUM_6,
-      KeyCode::NONE,  KeyCode::LEFT,  KeyCode::UP,
-      KeyCode::DOWN,  KeyCode::RIGHT, KeyCode::NONE,  KeyCode::NONE },  // Row 1
-
-    { KeyCode::NUM_1, KeyCode::NUM_2, KeyCode::NUM_3,
-      KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE,
-      KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE },  // Row 2
-
-    { KeyCode::NUM_0, KeyCode::AC,     KeyCode::ENTER,
-      KeyCode::SHIFT, KeyCode::ALPHA,  KeyCode::MODE,
-      KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE },  // Row 3
-
-    { KeyCode::ADD,   KeyCode::SUB,   KeyCode::MUL,
-      KeyCode::DIV,   KeyCode::DEL,   KeyCode::NONE,
-      KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE,  KeyCode::NONE },  // Row 4
+    // Transcribed verbatim from keypad-map.json v1 (Casio fx-991ES PLUS 2nd Ed,
+    // KiCad R/C indices = hardware matrix.row / matrix.col). 9 sensed rows x 6
+    // driven columns, indexed [row][col]. PRIMARY plane; the ALPHA overlay is
+    // the separate _alphaMap table below, SHIFT stays in the apps.
+    // C0                      C1                      C2                      C3                      C4                      C5
+    { KeyCode::SHIFT      , KeyCode::ALPHA      , KeyCode::UP         , KeyCode::RIGHT      , KeyCode::MODE       , KeyCode::ON          },  // Row 0
+    { KeyCode::SOLVE      , KeyCode::SHOW_STEPS , KeyCode::LEFT       , KeyCode::DOWN       , KeyCode::NONE       , KeyCode::LOG_BASE    },  // Row 1   R1C0=CALC(SOLVE) R1C1=∫dx(SHOW_STEPS)
+    { KeyCode::FRAC       , KeyCode::SQRT       , KeyCode::SQUARE     , KeyCode::POW        , KeyCode::LOG        , KeyCode::LN          },  // Row 2
+    { KeyCode::NEG        , KeyCode::DMS        , KeyCode::NONE       , KeyCode::SIN        , KeyCode::COS        , KeyCode::TAN         },  // Row 3
+    { KeyCode::VAR        , KeyCode::NONE       , KeyCode::LPAREN     , KeyCode::RPAREN     , KeyCode::FORMAT     , KeyCode::NONE        },  // Row 4
+    { KeyCode::NUM_7      , KeyCode::NUM_8      , KeyCode::NUM_9      , KeyCode::DEL        , KeyCode::AC         , KeyCode::NONE        },  // Row 5   C5 unpopulated
+    { KeyCode::NUM_4      , KeyCode::NUM_5      , KeyCode::NUM_6      , KeyCode::MUL        , KeyCode::DIV        , KeyCode::NONE        },  // Row 6   R6C3=× R6C4=÷
+    { KeyCode::NUM_1      , KeyCode::NUM_2      , KeyCode::NUM_3      , KeyCode::ADD        , KeyCode::SUB        , KeyCode::NONE        },  // Row 7   R7C3=+ R7C4=−
+    { KeyCode::NUM_0      , KeyCode::DOT        , KeyCode::EXP        , KeyCode::ANS        , KeyCode::EXE        , KeyCode::NONE        },  // Row 8   C5 unpopulated
 };
+
+// ── ALPHA plane (9x6, same indexing as _map) ────────────────────────────────
+//
+// Only cells whose ALPHA action differs from the primary map are populated.
+// Every other cell is KeyCode::NONE, which means "no ALPHA action — emit the
+// primary code", so the ALPHA layer changes nothing it does not name here.
+//   [4][3] ALPHA + )  →  variable x  (the same code VAR_X emits unmodified)
+const KeyCode Keyboard::_alphaMap[Keyboard::ROWS][Keyboard::COLS] = {
+    // C0                      C1                      C2                      C3                      C4                      C5
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 0
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 1
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 2
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 3
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::VAR_X      , KeyCode::NONE       , KeyCode::NONE        },  // Row 4
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 5
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 6
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 7
+    { KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE       , KeyCode::NONE        },  // Row 8
+};
+
+// Plane precedence above this driver is shiftAlpha > shift > alpha > primary.
+// Only the ALPHA plane is carried here; SHIFT combinations stay in the apps.
+KeyCode Keyboard::resolveCode(const int row, const int col) {
+    if (vpam::KeyboardManager::instance().isAlpha()) {
+        const KeyCode alpha = _alphaMap[row][col];
+        if (alpha != KeyCode::NONE) return alpha;
+    }
+    return _map[row][col];
+}
+
+// The code the held key was pressed with; keeps RELEASE and autorepeat on the
+// same code when the ALPHA modifier is consumed between PRESS and RELEASE.
+KeyCode Keyboard::heldCode(const int row, const int col) const {
+    const KeyCode sent = _sentCode[row][col];
+    return sent != KeyCode::NONE ? sent : resolveCode(row, col);
+}
+
+namespace {
+
+bool elapsedAtLeast(const uint32_t now, const uint32_t then,
+                    const uint32_t duration) {
+    return static_cast<uint32_t>(now - then) >= duration;
+}
+
+} // namespace
 
 // ── begin() ──────────────────────────────────────────────────────────────────
 
 void Keyboard::begin() {
-    // Filas: OUTPUT, idle en HIGH (ninguna fila activa).
-    for (int r = 0; r < ROWS; ++r) {
-        pinMode(_rowPins[r], OUTPUT);
-        digitalWrite(_rowPins[r], HIGH);
+    _initialized = false;
+    _enabled = false;
+
+    // Initialize the I2C bus with the bench-tested pins from Config.h.
+    Wire.begin(KBD_I2C_SDA_PIN, KBD_I2C_SCL_PIN);
+    // A short timeout: a wedged bus must not stall the whole main loop.
+    Wire.setTimeOut(50);
+
+    // Probe the TCA9555 and remember whether it answered.
+    if (!_tca.begin()) {
+        return;  // initialized() stays false.
     }
 
-    // Columnas: INPUT_PULLUP.  Solo configuramos las que están cableadas para
-    // evitar que pines flotantes generen eventos espurios.
-    for (int c = 0; c < CONNECTED_COLS; ++c) {
-        pinMode(_colPins[c], INPUT_PULLUP);
-    }
+    // Direction registers, configured ONCE (never touched in the scan path):
+    //   port 0 = 0xC0 : bits 0..5 = column OUTPUTs, bit 6 = row 0 INPUT,
+    //                   bit 7 = unused INPUT (cannot drive anything).
+    //   port 1 = 0xFF : all INPUTs (rows 1..8).
+    _tca.pinMode16(0xFFC0);
 
-    // Limpia el estado completo de la matriz.
-    for (int r = 0; r < ROWS; ++r) {
-        for (int c = 0; c < COLS; ++c) {
-            _rawState[r][c] = false;
-            _debState[r][c] = false;
-            _debTimer[r][c] = 0;
-            _arTimer[r][c]  = 0;
+    // /INT on GPIO14: pull-up input, FALLING edge. The ISR only sets a flag.
+    pinMode(KBD_I2C_INT_PIN, INPUT_PULLUP);
+    attachInterrupt(digitalPinToInterrupt(KBD_I2C_INT_PIN), kbdIsr, FALLING);
+
+    memset(_rawState, 0, sizeof(_rawState));
+    memset(_debState, 0, sizeof(_debState));
+    memset(_repeatStarted, 0, sizeof(_repeatStarted));
+    memset(_debTimer, 0, sizeof(_debTimer));
+    memset(_arTimer, 0, sizeof(_arTimer));
+
+    _initialized = true;
+    _enabled = true;
+
+    setIdleState();  // Columns LOW, clear the interrupt latch, enter IDLE.
+}
+
+// ── Interrupt ISR ────────────────────────────────────────────────────────────
+
+void IRAM_ATTR Keyboard::kbdIsr() {
+    s_intTriggered = true;
+}
+
+volatile bool Keyboard::s_intTriggered = false;
+
+// ── setIdleState() ───────────────────────────────────────────────────────────
+
+void Keyboard::setIdleState() {
+    // Drive all six columns LOW so pressing any key ties a LOW column to a row
+    // INPUT and asserts /INT. Reading both ports clears the TCA9555 interrupt
+    // latch; then drop the software flag and go IDLE (zero I2C until /INT).
+    _tca.write8(0, 0x00);
+    _tca.read16();
+    s_intTriggered = false;
+    _scanMode = ScanMode::IDLE;
+    _sweepDue = false;
+}
+
+// ── hasActiveKeys() ──────────────────────────────────────────────────────────
+
+bool Keyboard::hasActiveKeys() const {
+    for (int r = 0; r < ROWS; r++) {
+        for (int c = 0; c < COLS; c++) {
+            if (_debState[r][c] || (_rawState[r][c] != _debState[r][c])) {
+                return true;
+            }
         }
     }
-
-    _qHead = 0;
-    _qTail = 0;
-    _lastScanMs = millis();
+    return false;
 }
 
 // ── update() ─────────────────────────────────────────────────────────────────
 
 void Keyboard::update() {
-    uint32_t now = millis();
-    if (now - _lastScanMs < SCAN_INTERVAL_MS) return;
-    _lastScanMs = now;
-    doScan();
+    if (!_initialized || !_enabled) return;
+
+    const uint32_t now = millis();
+
+    // IDLE: wait for /INT. Zero I2C transactions while no interrupt has fired.
+    if (_scanMode == ScanMode::IDLE) {
+        if (!s_intTriggered) return;
+        s_intTriggered = false;
+        _scanMode = ScanMode::SCANNING;
+        _sweepDue = true;  // Explicit immediate sweep (never "0 == now").
+    }
+
+    // SCANNING: sweep on the shared scan interval.
+    if (_scanMode == ScanMode::SCANNING) {
+        const bool due = _sweepDue ||
+            elapsedAtLeast(now, _lastScanMs, KEY_SCAN_INTERVAL_MS);
+        if (!due) return;
+        _sweepDue = false;
+        _lastScanMs = now;
+        doScan();
+
+        // Nothing left held or bouncing -> park back in IDLE.
+        if (!hasActiveKeys()) {
+            setIdleState();
+        }
+    }
 }
 
 // ── pollEvent() ──────────────────────────────────────────────────────────────
@@ -297,85 +405,163 @@ bool Keyboard::pollEvent(KeyEvent& outEvent) {
     return true;
 }
 
-// ── doScan() — núcleo del driver ─────────────────────────────────────────────
+// ── doScan() — núcleo del driver (port-level I/O) ───────────────────────────
 
 void Keyboard::doScan() {
-    uint32_t now = millis();
+    const uint32_t now = millis();
 
-    for (int r = 0; r < ROWS; ++r) {
-        // Activa la fila poniéndola a LOW.
-        digitalWrite(_rowPins[r], LOW);
+    for (int c = 0; c < COLS; ++c) {
+        // One port-level write: active column LOW, the other five columns HIGH.
+        const uint8_t mask = static_cast<uint8_t>(0x3F & ~(1u << c));
+        if (!_tca.write8(0, mask)) {
+            onBusFailure();
+            return;
+        }
 
-        // Pequeño delay para que los pines se estabilicen.
-        // delayMicroseconds(10) es suficiente para ESP32-S3.
+        // Let the driven column settle before sampling.
         delayMicroseconds(10);
 
-        // Lee solo las columnas físicamente cableadas.
-        for (int c = 0; c < CONNECTED_COLS; ++c) {
-            bool rawNow = (digitalRead(_colPins[c]) == LOW);  // LOW = pulsada
+        // One port-level read: both input ports, split below.
+        const uint16_t raw16 = _tca.read16();
+        if (_tca.lastError() != TCA9555_OK) {
+            onBusFailure();
+            return;
+        }
+        _consecutiveFailures = 0;  // Any successful transaction resets the count.
 
-            // ── Máquina de estados de debounce por celda ─────────────────
+        const uint8_t port0 = static_cast<uint8_t>(raw16 & 0xFF);
+        const uint8_t port1 = static_cast<uint8_t>((raw16 >> 8) & 0xFF);
+
+        for (int r = 0; r < ROWS; ++r) {
+            // LOW level == pressed (a LOW column tied to a pulled-up row input).
+            const bool rawNow = (r == 0)
+                ? ((port0 & (1u << 6)) == 0)          // row 0 = TCA_P06
+                : ((port1 & (1u << (r - 1))) == 0);   // rows 1..8 = TCA_P10..P17
+
+            // Debounce state machine per key.
             if (rawNow != _rawState[r][c]) {
-                // El estado físico cambió: reinicia el temporizador.
                 _rawState[r][c] = rawNow;
-                _debTimer[r][c]  = now;
-            } else if ((now - _debTimer[r][c]) >= DEBOUNCE_MS) {
-                // Estado estable durante DEBOUNCE_MS ms: confirma el cambio.
+                _debTimer[r][c] = now;
+            } else if (elapsedAtLeast(now, _debTimer[r][c], KEY_DEBOUNCE_MS)) {
                 if (rawNow != _debState[r][c]) {
                     _debState[r][c] = rawNow;
 
-                    KeyCode kc = _map[r][c];
+                    const KeyCode kc = rawNow ? resolveCode(r, c)
+                                              : heldCode(r, c);
                     if (kc != KeyCode::NONE) {
-                        KeyAction action = rawNow ? KeyAction::PRESS
-                                                  : KeyAction::RELEASE;
-                        pushEvent({ kc, action, r, c });
-
+                        // Deviation from the rig: the rig emits events even for
+                        // KeyCode::NONE cells; this driver keeps NONE silent.
+                        pushEvent({kc, rawNow ? KeyAction::PRESS
+                                              : KeyAction::RELEASE, r, c});
                         if (rawNow) {
-                            // Inicia el temporizador de auto-repetición.
+                            _sentCode[r][c] = kc;
                             _arTimer[r][c] = now;
+                            _repeatStarted[r][c] = false;
+                        } else {
+                            _sentCode[r][c] = KeyCode::NONE;
                         }
                     }
                 }
             }
 
-            // ── Auto-repetición (solo si sigue pulsada) ──────────────────
+            // Autorepeat (only while the key is still debounced-held).
             if (_debState[r][c] && _rawState[r][c]) {
-                uint32_t elapsed = now - _arTimer[r][c];
-                // Primera repetición: espera AUTOREPEAT_DELAY_MS.
-                // Siguientes: cada AUTOREPEAT_RATE_MS.
-                uint32_t threshold = (_arTimer[r][c] == _debTimer[r][c])
-                                     ? AUTOREPEAT_DELAY_MS
-                                     : AUTOREPEAT_RATE_MS;
-
-                if (elapsed >= threshold) {
-                    KeyCode kc = _map[r][c];
-                    if (kc != KeyCode::NONE) {
-                        pushEvent({ kc, KeyAction::REPEAT, r, c });
+                const KeyCode kc = heldCode(r, c);
+                if (kc != KeyCode::NONE) {
+                    const uint32_t threshold = _repeatStarted[r][c]
+                        ? KEY_AUTOREPEAT_RATE_MS
+                        : KEY_AUTOREPEAT_DELAY_MS;
+                    if (elapsedAtLeast(now, _arTimer[r][c], threshold)) {
+                        pushEvent({kc, KeyAction::REPEAT, r, c});
+                        _arTimer[r][c] = now;
+                        _repeatStarted[r][c] = true;
                     }
-                    _arTimer[r][c] = now;
                 }
             }
         }
-
-        // Desactiva la fila: vuelve a HIGH.
-        digitalWrite(_rowPins[r], HIGH);
     }
 }
 
 // ── pushEvent() ──────────────────────────────────────────────────────────────
 
 void Keyboard::pushEvent(const KeyEvent& ev) {
-    int nextTail = (_qTail + 1) & (QUEUE_SIZE - 1);
-    if (nextTail == _qHead) return;   // Cola llena: descarta el evento silenciosamente.
+    const int nextTail = (_qTail + 1) & (QUEUE_SIZE - 1);
+    if (nextTail == _qHead) {
+        ++_overflowCount;  // A dropped event is now accounted for.
+        return;
+    }
     _queue[_qTail] = ev;
     _qTail = nextTail;
 }
 
-void Keyboard::setEnabled(bool) {}
-void Keyboard::forceReleaseAll() {}
-bool Keyboard::initialized() const { return true; }
-bool Keyboard::enabled() const { return CONNECTED_COLS > 0; }
-bool Keyboard::rowSelected() const { return false; }
-uint32_t Keyboard::overflowCount() const { return 0; }
+// ── setEnabled() ─────────────────────────────────────────────────────────────
+
+void Keyboard::setEnabled(const bool enabled) {
+    if (!_initialized || _enabled == enabled) return;
+
+    if (!enabled) {
+        // Release any held keys and reset per-key state, then drive all six
+        // columns HIGH: no key can conduct, /INT stays quiet, zero traffic.
+        forceReleaseAll();
+        _tca.write8(0, 0x3F);
+        _enabled = false;
+        return;
+    }
+
+    _enabled = true;
+    setIdleState();  // Back to columns-LOW idle and a cleared interrupt latch.
+}
+
+// ── forceReleaseAll() ────────────────────────────────────────────────────────
+
+void Keyboard::forceReleaseAll() {
+    // Discard any queued PRESS/REPEAT the application has not yet consumed,
+    // then emit RELEASE only for keys that are still debounced-held. No
+    // phantom RELEASE is synthesised for keys that were never down.
+    _qHead = 0;
+    _qTail = 0;
+
+    for (int r = 0; r < ROWS; ++r) {
+        for (int c = 0; c < COLS; ++c) {
+            if (_debState[r][c]) {
+                const KeyCode kc = heldCode(r, c);
+                if (kc != KeyCode::NONE) {
+                    pushEvent({kc, KeyAction::RELEASE, r, c});
+                }
+            }
+            _sentCode[r][c] = KeyCode::NONE;
+            _rawState[r][c] = false;
+            _debState[r][c] = false;
+            _repeatStarted[r][c] = false;
+            _debTimer[r][c] = 0;
+            _arTimer[r][c] = 0;
+        }
+    }
+
+    setIdleState();
+}
+
+// ── onBusFailure() ────────────────────────────────────────────────────────────
+
+void Keyboard::onBusFailure() {
+    ++_consecutiveFailures;
+    if (_consecutiveFailures >= 3) {
+        // Three consecutive failed transactions -> treat the bus as wedged.
+        // Drop held state so a dead bus cannot leave phantom held keys.
+        _consecutiveFailures = 0;
+        forceReleaseAll();
+    }
+}
+
+// ── Getters ──────────────────────────────────────────────────────────────────
+
+bool Keyboard::initialized() const { return _initialized; }
+bool Keyboard::enabled() const { return _enabled; }
+bool Keyboard::rowSelected() const {
+    // This driver drives columns, not rows, so there is no row-select phase.
+    // main.cpp only consults rowSelected() in the production build.
+    return false;
+}
+uint32_t Keyboard::overflowCount() const { return _overflowCount; }
 
 #endif

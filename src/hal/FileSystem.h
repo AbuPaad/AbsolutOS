@@ -22,8 +22,7 @@
  *
  * Uso en código que ya usa LittleFS:
  *   #ifdef ARDUINO
- *   #include <FS.h>
- *   #include <LittleFS.h>
+ *   #include "hal/DeviceFs.h"      // FATFS-backed on device
  *   #else
  *   #include "hal/FileSystem.h"
  *   #endif

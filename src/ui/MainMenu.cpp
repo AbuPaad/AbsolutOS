@@ -72,7 +72,7 @@
 // Layout constants
 // ═══════════════════════════════════════════════════════════════════════════════
 static constexpr int SCREEN_W      = 320;
-static constexpr int SCREEN_H      = 240;
+static constexpr int SCREEN_H      = SCREEN_HEIGHT;
 static constexpr int STATUS_BAR_H  = 24;
 static constexpr int GRID_H        = SCREEN_H - STATUS_BAR_H;   // 216 px
 
@@ -111,28 +111,14 @@ const MainMenu::AppEntry MainMenu::APPS[] = {
     {  5, "Probability",  0x00897B,   0x40BBA8 },   // Teal
     {  6, "Regression",   0xBF360C,   0xE07040 },   // Brown-red
     {  7, "Sequences",    0x1B5E20,   0x4C9A4E },   // Dark green
-    {  8, "Python",       0xF57F17,   0xFAAF50 },   // Amber
     {  9, "Matrices",     0x7B1FA2,   0xAB60D0 },   // Purple
     { 10, "Settings",     0x546E7A,   0x8AA4B0 },   // Blue-grey
-    { 11, "Chemistry",    0x00838F,   0x4DB6AC },   // Cyan-teal
-    { 12, "Bridge",       0x2E86AB,   0x6BB8D6 },   // Steel blue
-    { 13, "Circuit",      0xE91E63,   0xF06292 },   // Pink-red (electronics)
-    { 14, "Fluid 2D",   0x1E88E5,   0x64B5F6 },   // Water blue
-    { 15, "ParticleLab", 0xFF9800,   0xFFCC80 },   // Energetic Orange (particles)
-    { 16, "Neural Lab", 0x9C27B0,   0xCE93D8 },   // Purple (AI/ML)
-    { 17, "OpticsLab",  0x00BCD4,   0x80DEEA },   // Cyan/Teal (Optics)
-    { 18, "NeoLang",    0x4CAF50,   0xA5D6A7 },   // Terminal Green (Language/IDE)
-    { 19, "Fractals",   0x3F51B5,   0x7986CB },   // Indigo (Math)
+    { 25, "Expressions",  0x1B5E20,   0x4C9A4E },   // Dark green
+    { 24, "Games",        0x00695C,   0x4DB6AC },   // Teal (PICO-8 / Game Boy)
+    { 23, "AI",           0x00897B,   0x4DB6AC },   // Teal (ask / answer)
 #if defined(NUMOS_MATH_VISUAL_VERIFY)
-    { 20, "Math Visual", 0x1565C0,   0x5E9CE0 },   // Renderer hardware verification
+    { 20, "Math Visual",  0x1565C0,   0x5E9CE0 },   // Renderer hardware verification
 #endif
-    // TODO(ui-rework): restore the local apps once ported (see the TODO above
-    // the includes). IDs 23/24/25 are reserved and not used upstream.
-    // Requires: upstream Theme.h colours, input/KeyCodes.h, ui/StatusBar.h,
-    // physical key route, and the app TUs added to the emulator build filter.
-    // { 23, "AI",    0x00897B, 0x4DB6AC },
-    // { 24, "Games", 0x00695C, 0x4DB6AC },
-    // { 25, "Notes", 0x455A64, 0x90A4AE },
 };
 const int MainMenu::APP_COUNT =
     sizeof(MainMenu::APPS) / sizeof(MainMenu::APPS[0]);

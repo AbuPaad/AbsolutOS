@@ -31,7 +31,7 @@
 
 #ifdef ARDUINO
 #include <esp_heap_caps.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #else
 #include "hal/FileSystem.h"
 #endif

@@ -757,7 +757,7 @@ steps.add(StepType::INFO, "Cardano's Method (degree 3)");
 | Black screen with LVGL active | Buffers in PSRAM | `heap_caps_malloc(MALLOC_CAP_DMA\|MALLOC_CAP_8BIT)` |
 | Empty Serial Monitor / board resets | DTR/RTS resets on connect | `monitor_rts=0`, `monitor_dtr=0` |
 | Serial output lost on boot | USB CDC not enumerated | `while(!Serial && millis()-t0&lt;3000)` |
-| LittleFS error on startup | No partition or `vars.dat` not exists | `LittleFS.begin(true)` — `formatOnFail=true` |
+| Filesystem error on startup | No partition or `vars.dat` missing | `LittleFS.begin(true)` — `formatOnFail=true`. CAM board (`numos-16mb.csv`) now mounts the `spiffs` partition as **FATFS** via `src/hal/DeviceFs.*`; first boot formats it. Production WROOM still uses LittleFS until its table is migrated. |
 | Physical keyboard not responding | GPIO 4/5 shared TFT/keyboard | Reassign ROW3/ROW4 to free GPIOs |
 | EquationsApp incorrect result | ASTFlattener didn't recognize node | Review `ASTFlattener::visit*()` |
 | PSRAM grows between sessions | `end()` without `.clear()` in StepVec | Verify `_singleResult.steps.clear()` in `end()` |

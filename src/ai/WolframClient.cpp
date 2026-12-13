@@ -37,8 +37,8 @@
   // `'LittleFS' was not declared in this scope` — which is exactly what happened
   // the first time this file was built for the board. An emulator build does not
   // prove a firmware build for anything that touches the filesystem.
-  #include <FS.h>
-  #include <LittleFS.h>
+  #include "hal/DeviceFs.h"
+  #include "hal/DeviceFs.h"
 #endif
 
 #if defined(NUMOS_HAVE_LIBCURL)

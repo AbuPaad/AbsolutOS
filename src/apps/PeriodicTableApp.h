@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "../Config.h"
 #include <lvgl.h>
 #include "../ui/StatusBar.h"
 #include "../input/KeyCodes.h"
@@ -53,7 +54,7 @@ private:
     enum class Tab : uint8_t { TABLE, MOLAR, BALANCE };
 
     static constexpr int SCREEN_W = 320;
-    static constexpr int SCREEN_H = 240;
+    static constexpr int SCREEN_H = SCREEN_HEIGHT;
 
     // ── Grid layout constants ────────────────────────────────────────────
     static constexpr int GRID_COLS   = 18;

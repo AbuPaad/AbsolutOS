@@ -43,7 +43,7 @@
 
 #ifdef ARDUINO
 #include <esp_sleep.h>
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #endif
 
 // Definido en main.cpp. true = LVGL activo (modo MENU).
@@ -77,6 +77,9 @@ SystemApp::SystemApp(DisplayDriver &display, Keyboard &keypad)
       _opticsLabApp(nullptr),
       _neoLangApp(nullptr),
       _fractalApp(nullptr),
+      _aiApp(nullptr),
+      _gamesApp(nullptr),
+      _exprApp(nullptr),
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
       _mathVisualApp(nullptr),
 #endif
@@ -156,6 +159,9 @@ void SystemApp::begin() {
     _opticsLabApp = new OpticsLabApp();
     _neoLangApp   = new NeoLanguageApp();
     _fractalApp   = new FractalApp();
+    _aiApp        = new AiApp();
+    _gamesApp     = new GamesApp();
+    _exprApp      = new ExpressionsApp();
 #endif
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     _mathVisualApp = new MathRenderVisualTestApp();
@@ -292,6 +298,7 @@ void SystemApp::initApps() {
     _apps.emplace_back(8,  "Python",       icon_Python);
     _apps.emplace_back(9,  "Matrices",     icon_Inference);
     _apps.emplace_back(10, "Settings",     icon_Settings);
+    _apps.emplace_back(25, "Expressions",  icon_Calculation);
     // 11-18 are hidden/experimental LVGL apps 
     _apps.emplace_back(19, "Fractals",     icon_Grapher);
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
@@ -322,6 +329,9 @@ void SystemApp::teardownModeNow(Mode mode) {
         case Mode::APP_OPTICS_LAB:     if (_opticsLabApp)    _opticsLabApp->end();    break;
         case Mode::APP_NEO_LANGUAGE:   if (_neoLangApp)      _neoLangApp->end();      break;
         case Mode::APP_FRACTAL:        if (_fractalApp)      _fractalApp->end();      break;
+        case Mode::APP_AI_WRAPPER:     if (_aiApp)           _aiApp->end();           break;
+        case Mode::APP_EXPRESSIONS:    if (_exprApp)         _exprApp->end();         break;
+        case Mode::APP_GAMES:          if (_gamesApp)        _gamesApp->end();        break;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
         case Mode::APP_MATH_VISUAL:     if (_mathVisualApp)   _mathVisualApp->end();   break;
 #endif
@@ -418,6 +428,10 @@ void SystemApp::update() {
     } else if (_mode == Mode::APP_FRACTAL) {
         // FractalApp has a small update state machine (safe transitions + render polling).
         if (_fractalApp) _fractalApp->update();
+    } else if (_mode == Mode::APP_AI_WRAPPER) {
+        if (_aiApp) _aiApp->update();
+    } else if (_mode == Mode::APP_GAMES) {
+        if (_gamesApp) _gamesApp->update();
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     } else if (_mode == Mode::APP_MATH_VISUAL) {
         // LVGL handles MathRenderVisualTestApp rendering.
@@ -493,6 +507,8 @@ void SystemApp::render() {
         case Mode::APP_OPTICS_LAB:   break;    // LVGL-native — no-op
         case Mode::APP_NEO_LANGUAGE: break;    // LVGL-native — no-op
         case Mode::APP_FRACTAL:      break;    // LVGL-native — no-op
+        case Mode::APP_AI_WRAPPER:   break;    // LVGL-native — no-op
+        case Mode::APP_GAMES:        break;    // LVGL-native — no-op
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
         case Mode::APP_MATH_VISUAL:  break;    // LVGL-native — no-op
 #endif
@@ -640,7 +656,8 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
             ui::toolbox::searching() ? numos::input::InputContext::Text : numos::input::InputContext::Math;
         if (_mode == Mode::APP_PYTHON ||
             _mode == Mode::APP_NEO_LANGUAGE ||
-            _mode == Mode::APP_CIRCUIT_CORE) {
+            _mode == Mode::APP_CIRCUIT_CORE ||
+            (_mode == Mode::APP_EXPRESSIONS && _exprApp && _exprApp->textEntryActive())) {
             context = numos::input::InputContext::Code;
         }
         const auto resolved = numos::input::KeySemanticResolver::resolve(
@@ -665,6 +682,31 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
     }
 
     auto& km = vpam::KeyboardManager::instance();
+
+    // GLOBAL: SHIFT+8 opens the help page; AC closes it. SHIFT+7 is the global
+    // toolbox chord. Both run before mode dispatch and work on every screen.
+    if (ev.action == KeyAction::PRESS) {
+        if (km.isShift() && ev.code == KeyCode::NUM_8) {
+            if (!_help.isOpen()) _help.open(lv_screen_active(), _activeAppId);
+            km.reset();
+            _shiftActive = false;
+            return;
+        }
+        if (km.isShift() && ev.code == KeyCode::NUM_7) {
+            // SHIFT+7 is the global toolbox chord. Let the active app's own
+            // KeyCode::TOOLBOX handler open its context-aware picker.
+            ev.code = KeyCode::TOOLBOX;
+            ev.semanticId = 0;
+            ev.text = nullptr;
+            km.reset();
+            _shiftActive = false;
+        }
+        if (_help.isOpen() && ev.code == KeyCode::AC) {
+            _help.close();
+            km.reset();
+            return;
+        }
+    }
 
     // Production HOME is a hard navigation boundary: release all logical
     // keys and clear modifiers before changing the active application.
@@ -691,6 +733,12 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
                 !(_equationsApp && _equationsApp->navigateBack())) returnToMenu();
             return;
         }
+        // Expressions owns three BACK layers: rename, export sheet, editor.
+        if (_mode == Mode::APP_EXPRESSIONS) {
+            if (ev.action == KeyAction::PRESS &&
+                !(_exprApp && _exprApp->navigateBack())) returnToMenu();
+            return;
+        }
         if (_mode != Mode::MENU) {
 #if NUMOS_PRODUCTION_DEMO_PROFILE
             if (!unwindTopmostDemoState()) returnToMenu();
@@ -713,12 +761,16 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
     }
 
     // ── SHIFT/ALPHA gestión global (CalculationApp y CalculusApp tienen su propia) ──
-    if (ev.code == KeyCode::SHIFT && _mode != Mode::APP_CALCULATION && _mode != Mode::APP_CALCULUS) {
+    const bool expressionsEditorActive =
+        _mode == Mode::APP_EXPRESSIONS && _exprApp && _exprApp->editorActive();
+    if (ev.code == KeyCode::SHIFT && _mode != Mode::APP_CALCULATION &&
+        _mode != Mode::APP_CALCULUS && !expressionsEditorActive) {
         _shiftActive = !_shiftActive;
         km.pressShift();
         return;
     }
-    if (ev.code == KeyCode::ALPHA && _mode != Mode::APP_CALCULATION && _mode != Mode::APP_CALCULUS) {
+    if (ev.code == KeyCode::ALPHA && _mode != Mode::APP_CALCULATION &&
+        _mode != Mode::APP_CALCULUS && !expressionsEditorActive) {
         _alphaActive = !_alphaActive;
         km.pressAlpha();
         return;
@@ -754,6 +806,13 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
                 returnToMenu();
             } else if (_calculusApp) {
                 _calculusApp->handleKey(ev);
+            }
+            break;
+        case Mode::APP_EXPRESSIONS:
+            if (ev.code == KeyCode::MODE) {
+                returnToMenu();
+            } else if (_exprApp) {
+                _exprApp->handleKey(ev);
             }
             break;
         case Mode::APP_SETTINGS:
@@ -888,6 +947,26 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
                 }
             }
             break;
+        case Mode::APP_AI_WRAPPER:
+            if (ev.code == KeyCode::MODE) {
+                returnToMenu();
+            } else if (_aiApp) {
+                _aiApp->handleKey(ev);
+                if (_aiApp->consumeExitRequest()) {
+                    returnToMenu();
+                }
+            }
+            break;
+        case Mode::APP_GAMES:
+            if (ev.code == KeyCode::MODE) {
+                returnToMenu();
+            } else if (_gamesApp) {
+                _gamesApp->handleKey(ev);
+                if (_gamesApp->consumeExitRequest()) {
+                    returnToMenu();
+                }
+            }
+            break;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
         case Mode::APP_MATH_VISUAL:
             if (ev.code == KeyCode::MODE || ev.code == KeyCode::AC) {
@@ -957,6 +1036,8 @@ void SystemApp::handleKeyMenu(const KeyEvent &ev) {
 // launchApp() — Lanza una app por ID desde el launcher LVGL
 // ═════════════════════════════════════════════════
 void SystemApp::launchApp(int id) {
+    _activeAppId = id;
+    _help.close();
 #if NUMOS_PRODUCTION_DEMO_PROFILE
     const bool allowed = numos::demo::safeModeActive()
         ? numos::demo::isSafeModeApp(id)
@@ -1083,6 +1164,21 @@ void SystemApp::launchApp(int id) {
         g_lvglActive = true;
         switchApp(id);
         if (_fractalApp) _fractalApp->load();
+    } else if (id == 23) {
+        // AiApp is LVGL-native.
+        g_lvglActive = true;
+        switchApp(id);
+        if (_aiApp) _aiApp->load();
+    } else if (id == 24) {
+        // GamesApp is LVGL-native.
+        g_lvglActive = true;
+        switchApp(id);
+        if (_gamesApp) _gamesApp->load();
+    } else if (id == 25) {
+        // ExpressionsApp is LVGL-native (library + embedded CalculationApp).
+        g_lvglActive = true;
+        switchApp(id);
+        if (_exprApp) _exprApp->load();
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
     } else if (id == 20) {
         // Math renderer visual verification is LVGL-native and debug-only.
@@ -1119,6 +1215,9 @@ void SystemApp::launchApp(int id) {
 // ═════════════════════════════════════════════════
 void SystemApp::returnToMenu() {
     Serial.printf("[RTM] Entering returnToMenu — mode=%d\n", (int)_mode);
+
+    _help.close();
+    _activeAppId = -1;
 
     clearTransitionInput();
 
@@ -1191,14 +1290,12 @@ void SystemApp::switchApp(int id) {
         case 17: _mode = Mode::APP_OPTICS_LAB; break;
         case 18: _mode = Mode::APP_NEO_LANGUAGE; break;
         case 19: _mode = Mode::APP_FRACTAL;    break;
+        case 23: _mode = Mode::APP_AI_WRAPPER; break;
+        case 24: _mode = Mode::APP_GAMES;      break;
+        case 25: _mode = Mode::APP_EXPRESSIONS; break;
 #if defined(NUMOS_MATH_VISUAL_APP_ENABLED)
         case 20: _mode = Mode::APP_MATH_VISUAL; break;
 #endif
-        // TODO(ui-rework): local app modes, parked with the apps in MainMenu.cpp
-        // (branch backup/main-pre-upstream @ 83555ec). Enable after porting.
-        // case 23: _mode = Mode::APP_AI_WRAPPER; break;
-        // case 24: _mode = Mode::APP_GAMES;      break;
-        // case 25: _mode = Mode::APP_NOTES;      break;
         default: _mode = Mode::MENU;            break;
     }
 #if NUMOS_PRODUCTION_DEMO_PROFILE

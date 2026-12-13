@@ -106,7 +106,7 @@ inline constexpr ProductionBoardProfile kProductionBoard = {
     8U * 1024U * 1024U,
     {
         320,
-        240,
+        156,
         40'000'000U,
         {"LCD CS", 38, Direction::Output, ActiveLevel::Low, Pull::None},
         {"LCD SCLK", 39, Direction::Output, ActiveLevel::None, Pull::None},
@@ -117,7 +117,7 @@ inline constexpr ProductionBoardProfile kProductionBoard = {
         {"LCD backlight", 2, Direction::Output, ActiveLevel::High, Pull::None},
         false,
         false,
-        0x28,
+        0x68,
         true
     },
     {

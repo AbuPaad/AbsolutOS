@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include "../Config.h"
 #include <lvgl.h>
 #include "../ui/StatusBar.h"
 #include "../input/KeyCodes.h"
@@ -48,7 +49,7 @@ public:
 private:
     // ── Screen dimensions ────────────────────────────────────────────────
     static constexpr int SCREEN_W     = 320;
-    static constexpr int SCREEN_H     = 240;
+    static constexpr int SCREEN_H     = SCREEN_HEIGHT;
     static constexpr int CHART_POINTS = 80;   ///< Resolution of bell curve
 
     // ── Focus targets ────────────────────────────────────────────────────

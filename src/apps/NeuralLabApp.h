@@ -34,6 +34,7 @@
 #include "hal/ArduinoCompat.h"
 #endif
 
+#include "../Config.h"
 #include <lvgl.h>
 #include "ui/StatusBar.h"
 #include "input/KeyCodes.h"
@@ -54,7 +55,7 @@ public:
 private:
     // ── Screen layout ──
     static constexpr int SCREEN_W = 320;
-    static constexpr int SCREEN_H = 240;
+    static constexpr int SCREEN_H = SCREEN_HEIGHT;
     static constexpr int STATUS_H = 24;
     static constexpr int INFO_H   = 14;
 

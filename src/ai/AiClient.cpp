@@ -27,8 +27,8 @@
 
 #if defined(ARDUINO)
   #include <Preferences.h>    // NVS outranks config.json on hardware
-  #include <FS.h>             // File
-  #include <LittleFS.h>       // the fs::LittleFSFS object hal/FileSystem.h stands in for
+  #include "hal/DeviceFs.h"             // File
+  #include "hal/DeviceFs.h"       // the fs::LittleFSFS object hal/FileSystem.h stands in for
 #endif
 
 #if defined(NUMOS_HAVE_LIBCURL)

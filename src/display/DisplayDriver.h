@@ -45,7 +45,7 @@
 #include <lvgl.h>
 #include "../Config.h"
 
-#if NUMOS_BOARD_PROD_WROOM1U_N16R8
+#if defined(ARDUINO)
 #include "ProductionDisplayProfile.h"
 #endif
 
@@ -68,15 +68,29 @@ public:
      */
     void initLvgl(void* buf1, void* buf2, uint32_t bufBytes);
 
-#if NUMOS_BOARD_PROD_WROOM1U_N16R8
-    /** Force the active-high production backlight fully off. */
+#ifdef ARDUINO
+    /**
+     * Move the logical canvas on the glass: flush offsets + a 180-degree panel
+     * flip, applied live. Exists on every device build because both display
+     * paths honour _xOffset/_yOffset at flush time; only the production target
+     * can persist the result (ProductionDisplayRuntime), so on the CAM build the
+     * change lasts until reboot. Values are clamped by the profile bounds.
+     */
+    bool applyCanvasPlacement(int16_t xOffset, int16_t yOffset, uint8_t rotation);
+#endif
+
+    // Backlight PWM is available on EVERY device build: both targets wire the
+    // panel's BL pin (TFT_BL, GPIO42). Only the product target persists the
+    // level through the settings record; the CAM bench build keeps it in RAM.
+    /** Force the panel backlight fully off. */
     void forceBacklightOff();
 
-    /** Apply a compile-time-bounded production backlight PWM level. */
+    /** Apply a bounded backlight PWM level. */
     void setBacklightLevel(uint8_t level);
 
     uint8_t backlightLevel() const { return _backlightLevel; }
 
+#if NUMOS_BOARD_PROD_WROOM1U_N16R8
     bool applyProductionDisplayProfile(
         const numos::display::ProductionDisplayProfile& profile,
         bool resetController);
@@ -154,15 +168,28 @@ private:
 #if NUMOS_BOARD_PROD_WROOM1U_N16R8
     int16_t     _xOffset             = 0;
     int16_t     _yOffset             = 0;
-    uint8_t     _backlightLevel      = 0;
 
     void resetProductionController(
         const numos::display::ProductionDisplayProfile& profile);
     bool configureProductionController(
         const numos::display::ProductionDisplayProfile& profile);
     void invalidateLvglFrame();
+#else
+    // Canvas-to-panel translation.  The logical canvas (320x156) is smaller than
+    // the panel (320x240), so every flush is shifted down by the bar height and
+    // the bars stay empty glass instead of being drawn by app code.
+    int16_t     _xOffset             = 0;
+    int16_t     _yOffset             = 0;
+
+    /** Same role as the production branch: repaint after a live placement change. */
+    void invalidateLvglFrame();
 #endif
     #endif
+
+    /// Last PWM duty applied through setBacklightLevel()/forceBacklightOff().
+    /// Lives outside the ARDUINO block: backlightLevel() is declared for every
+    /// target so host code can include the header unchanged.
+    uint8_t     _backlightLevel      = 0;
 
     /** Puntero al display LVGL creado por initLvgl() */
     lv_display_t* _lvDisp = nullptr;

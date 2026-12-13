@@ -85,7 +85,11 @@ inline constexpr uint16_t SCREEN_WIDTH =
     numos::hardware::kProductionBoard.display.logicalWidth;
 inline constexpr uint16_t SCREEN_HEIGHT =
     numos::hardware::kProductionBoard.display.logicalHeight;
-inline constexpr uint8_t SCREEN_ROTATION = 1;
+// Vertical offset of the logical canvas inside the 240-row glass. The fx-82
+// shell exposes only the top 156 rows; the driver shifts the flush by this
+// amount and the top/bottom bars come from that shift, never from app code.
+inline constexpr uint16_t SCREEN_OFFSET_Y = 54;
+inline constexpr uint8_t SCREEN_ROTATION = 3;
 
 // Electrical coordinates remain independent from the generated visual/logical
 // map. GPIO ownership stays in BoardProfile.
@@ -151,18 +155,23 @@ static_assert(NUMOS_BACKLIGHT_LOW_LEVEL ==
 #else
 
 // ── Pantalla TFT (ESP32-S3 CAM, bus SPI2 / FSPI) ───────────────────────────
-// Deben coincidir con los -DTFT_xxx de platformio.ini.
-static const int PIN_TFT_MOSI =  13;
-static const int PIN_TFT_SCLK =  12;
-static const int PIN_TFT_CS   =  10;
-static const int PIN_TFT_DC   =   4;
-static const int PIN_TFT_RST  =   5;
-static const int PIN_TFT_BL   =  45;   // Backlight (PWM)
+// Deben coincidir con los -DTFT_xxx de platformio.ini.  Pines = bench ILI9341
+// bring-up (fuente de verdad, v2 PCB).
+static const int PIN_TFT_MISO =  13;   // declared, not wired
+static const int PIN_TFT_MOSI =  39;
+static const int PIN_TFT_SCLK =  41;
+static const int PIN_TFT_CS   =   2;
+static const int PIN_TFT_DC   =  40;
+static const int PIN_TFT_RST  =  38;
+static const int PIN_TFT_BL   =  42;   // backlight on GPIO42 (active high)
 
-// Tamaño lógico después de la rotación 1 (landscape: 320 w × 240 h)
-static const uint16_t SCREEN_WIDTH    = 320;
-static const uint16_t SCREEN_HEIGHT   = 240;
-static const uint8_t  SCREEN_ROTATION = 1;
+// Tamaño lógico del FIRMWARE tras la rotación 1 (landscape: 320 w × 156 h).
+// El shell fx-82 solo expone 156 de las 240 filas del panel; el emulador host
+// usa el mismo canvas lógico para que una captura sea comparable con el equipo.
+inline constexpr uint16_t SCREEN_WIDTH    = 320;
+inline constexpr uint16_t SCREEN_HEIGHT   = 156;
+inline constexpr uint16_t SCREEN_OFFSET_Y = 54;
+inline constexpr uint8_t  SCREEN_ROTATION = 3;
 
 // ── Teclado físico 5×10 — hardware actual (PCB en progreso) ────────────────
 //
@@ -182,6 +191,12 @@ static const int KBD_COL_PINS[10] = { 6, 7, 8, 3, 15, 16, 17, 18, 21, 47 };
 static const uint8_t KBD_ROWS           = 5;
 static const uint8_t KBD_COLS           = 10;
 static const uint8_t KBD_CONNECTED_COLS = 3;   // ← Aumentar al conectar más columnas
+
+// ── Bus I²C del TCA9555 (escáner de teclado) ───────────────────────────────
+// Bench-tested CAM wiring: the expander scans the 9x6 keypad.
+static const int KBD_I2C_SDA_PIN = 47;
+static const int KBD_I2C_SCL_PIN = 6;
+static const int KBD_I2C_INT_PIN = 14;   // TCA9555 /INT -> ESP32-S3 GPIO14
 
 #define NUMOS_PRODUCTION_KEYPAD_MAPPING_READY 1
 

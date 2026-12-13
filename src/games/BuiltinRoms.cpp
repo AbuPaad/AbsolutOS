@@ -17,7 +17,7 @@
 
 #include "BuiltinRoms.generated.h"
 
-#include <LittleFS.h>
+#include "hal/DeviceFs.h"
 #include <Arduino.h>
 
 namespace numos::games {

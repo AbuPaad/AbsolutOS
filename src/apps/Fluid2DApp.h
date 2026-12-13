@@ -48,6 +48,7 @@
 
 #pragma once
 
+#include "../Config.h"
 #include <lvgl.h>
 #include "../ui/StatusBar.h"
 #include "../input/KeyCodes.h"
@@ -78,7 +79,7 @@ private:
 
     // ── Screen geometry ──────────────────────────────────────────────────
     static constexpr int SCREEN_W = 320;
-    static constexpr int SCREEN_H = 240;
+    static constexpr int SCREEN_H = SCREEN_HEIGHT;
 
     // ── Simulation constants ─────────────────────────────────────────────
     static constexpr float BASE_DT       = 1.0f / 30.0f;

@@ -14,6 +14,9 @@ namespace usb {
 
 class UsbFsBridge {
 public:
+    /// USB Mode gate. PING is always answered; every other command returns
+    /// `ERR usb_mode_off` while inactive. Sync (find port → CAPS → EXPORTS)
+    /// only runs with USB Mode on.
     static void setActive(bool active);
     static bool isActive();
 

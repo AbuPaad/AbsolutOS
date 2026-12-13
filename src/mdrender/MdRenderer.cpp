@@ -60,7 +60,7 @@
 #include <string>
 
 #ifdef ARDUINO
-  #include <LittleFS.h>
+  #include "hal/DeviceFs.h"
 #elif defined(NATIVE_SIM)
   #include "hal/FileSystem.h"
 #endif

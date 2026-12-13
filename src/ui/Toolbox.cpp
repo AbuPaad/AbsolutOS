@@ -1,4 +1,5 @@
 #include "Toolbox.h"
+#include "../Config.h"
 #include "MathRenderer.h"
 #include "TutorFonts.h"
 #include "ToolboxFonts.h"
@@ -35,7 +36,18 @@ struct Measure {
 constexpr unsigned kVisible=4, kDepth=6;
 constexpr uint16_t Favorites=1, Recent=2, Search=3;
 constexpr uint32_t Ink=0x26364B, Muted=0x66758A, Accent=0xD48B18, Selected=0xFFF0D3;
-constexpr int PopupX=18, PopupWidth=284, RowTop=46, FooterHeight=20;
+constexpr int PopupX=18, PopupWidth=284;
+// 320x156 logical canvas: the status bar owns the top 24 px, so the shield and
+// everything anchored to it must end at SCREEN_HEIGHT instead of the 240-row
+// value the toolbox was first drawn for.
+constexpr int ShieldTop=24;
+constexpr int TitleHeight=20, TabsHeight=17;
+constexpr int RowTop=TitleHeight+TabsHeight+1;   // 38
+constexpr int FooterHeight=15;
+constexpr int PanelBottomGap=2;
+// A duplicate live-expression strip is only affordable when it leaves a
+// usable list. On the 156 px screen the popup starts right under the bar.
+constexpr int MinPanelWithContext=112;
 bool spanish() { return numos::i18n::isSpanish(numos::i18n::productLocale); }
 const char* tr(const char* en,const char* es) {return spanish()?es:en;}
 struct Level {uint16_t group=0;size_t selection=0,top=0;const char* en=nullptr;const char* es=nullptr;};
@@ -133,7 +145,7 @@ void selectTab(unsigned tab) {
 }
 void notice(const char* en,const char* es) {
     // WHY: search owns a separate line. Empty/error messages start below it.
-    const int y=RowTop+(s->level().group==Search && !s->help && !s->options?26:4);
+    const int y=RowTop+(s->level().group==Search && !s->help && !s->options?20:4);
     lv_obj_set_pos(s->message,8,y);lv_obj_set_size(s->message,PopupWidth-18,s->height-FooterHeight-y-4);
     lv_label_set_text_static(s->message,tr(en,es));lv_obj_remove_flag(s->message,LV_OBJ_FLAG_HIDDEN);
     for(auto* row:s->rows)if(row)lv_obj_add_flag(row,LV_OBJ_FLAG_HIDDEN);
@@ -278,13 +290,13 @@ void refresh() {
     if(level.group==Search && !s->options && !s->help) {
         char query[80];std::snprintf(query,sizeof(query),"%.*s%s%s",int(s->queryCursor),s->query,s->queryFocus?"|":"",s->query+s->queryCursor);
         lv_label_set_text(s->path,query[0]?query:tr("Type a function...","Busca una función..."));
-        lv_obj_set_pos(s->path,8,RowTop+2);lv_obj_set_height(s->path,18);
+        lv_obj_set_pos(s->path,8,RowTop+2);lv_obj_set_height(s->path,16);
         lv_obj_set_style_text_color(s->path,lv_color_hex(s->queryFocus?Ink:Muted),0);
-        lv_obj_remove_flag(s->path,LV_OBJ_FLAG_HIDDEN);y+=22;
+        lv_obj_remove_flag(s->path,LV_OBJ_FLAG_HIDDEN);y+=19;
     }
     if(s->help || s->options) {
         lv_label_set_text(s->path,displayName(*s->optionEntry));
-        lv_obj_set_pos(s->path,10,27);lv_obj_set_height(s->path,16);
+        lv_obj_set_pos(s->path,10,TitleHeight+1);lv_obj_set_height(s->path,15);
         lv_obj_remove_flag(s->path,LV_OBJ_FLAG_HIDDEN);
     }
     if(s->help) {
@@ -295,16 +307,19 @@ void refresh() {
         const bool favorite=Store::instance().contains(s->optionEntry->identity);
         const char* optEn[]={favorite?"Remove favorite":"Add favorite","Move up","Move down","Help"};
         const char* optEs[]={favorite?"Quitar favorito":"Añadir favorito","Subir","Bajar","Ayuda"};
-        const int height=(s->height-RowTop-FooterHeight-3)/4;
+        const int height=std::max(20,(s->height-RowTop-FooterHeight-3)/2);
+        const int half=(PopupWidth-4)/2;
         for(unsigned i=0;i<kVisible;++i) {
             auto* row=s->rows[i];lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(row,1,RowTop+height*i);lv_obj_set_height(row,height);
+            lv_obj_set_width(row,half-1);
+            lv_obj_set_pos(row,1+int(i%2)*half,RowTop+int(i/2)*(height+1));
+            lv_obj_set_height(row,height);
             lv_obj_set_style_bg_color(row,lv_color_hex(s->option==i?Selected:0xFFFFFF),0);
             lv_obj_set_style_border_width(row,s->option==i?1:0,0);
-            lv_obj_set_pos(s->names[i],12,(height-ui::tutorFont12()->line_height)/2);
+            lv_obj_set_pos(s->names[i],8,(height-ui::tutorFont12()->line_height)/2);
             lv_obj_set_style_text_font(s->names[i],ui::tutorFont12(),0);
             lv_obj_set_height(s->names[i],ui::tutorFont12()->line_height);lv_label_set_long_mode(s->names[i],LV_LABEL_LONG_DOT);
-            lv_obj_set_width(s->names[i],246);lv_obj_set_style_text_color(s->names[i],lv_color_hex(Ink),0);
+            lv_obj_set_width(s->names[i],half-18);lv_obj_set_style_text_color(s->names[i],lv_color_hex(Ink),0);
             lv_label_set_text(s->names[i],tr(optEn[i],optEs[i]));lv_label_set_text(s->marks[i],"");lv_obj_set_user_data(s->marks[i],nullptr);
         }
         s->visible=4;lv_label_set_text(s->hint,tr("EXE Choose    BACK Return","EXE Elegir    BACK Volver"));return;
@@ -339,6 +354,7 @@ void refresh() {
             break;
         }
         auto* row=s->rows[i];lv_obj_remove_flag(row,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(row,PopupWidth-2);
         lv_obj_set_pos(row,1,y);lv_obj_set_height(row,height);
         lv_obj_set_style_bg_color(row,lv_color_hex(focused?Selected:item.entry?0xFFFFFF:0xF0F3F7),0);
         lv_obj_set_style_border_width(row,focused?1:0,0);
@@ -385,7 +401,7 @@ void drawHelp(lv_event_t* event) {
     background.bg_color=lv_color_white();background.bg_opa=LV_OPA_COVER;
     background.border_color=lv_color_hex(0x9FA9B7);background.border_width=1;background.radius=4;
     lv_draw_rect(layer,&background,&panel);
-    lv_area_t heading{panel.x1+1,panel.y1+1,panel.x2-1,panel.y1+22};
+    lv_area_t heading{panel.x1+1,panel.y1+1,panel.x2-1,panel.y1+TitleHeight};
     background.bg_color=lv_color_hex(Ink);background.border_width=0;background.radius=0;
     lv_draw_rect(layer,&background,&heading);
     auto text=[&](const char* value,int x,int y,int width,int height,uint32_t color,const lv_font_t* font=nullptr) {
@@ -397,8 +413,8 @@ void drawHelp(lv_event_t* event) {
         lv_area_t bounds{panel.x1+x,panel.y1+y,panel.x1+x+width-1,panel.y1+y+height-1};
         lv_draw_label(layer,&label,&bounds);
     };
-    text(tr("<  Help","<  Ayuda"),10,4,PopupWidth-20,18,0xFFFFFF);
-    text(displayName(*s->optionEntry),10,27,PopupWidth-20,18,Ink,queryFont());
+    text(tr("<  Help","<  Ayuda"),10,3,PopupWidth-20,TitleHeight-2,0xFFFFFF);
+    text(displayName(*s->optionEntry),10,TitleHeight+1,PopupWidth-20,15,Ink,queryFont());
     text(tr(s->optionEntry->helpEn,s->optionEntry->helpEs),12,RowTop+4,
          PopupWidth-24,s->height-RowTop-FooterHeight-8,Ink);
     text(tr("BACK Return","BACK Volver"),10,s->height-FooterHeight+2,PopupWidth-20,16,Muted);
@@ -444,21 +460,31 @@ bool open(lv_obj_t* parent,Receiver receiver) {
         // The subdued backdrop consumes outside clicks. The live expression
         // is shown above the popup, with no duplicate fragments at its edges.
         s->shield=lv_obj_create(parent);lv_obj_remove_style_all(s->shield);
-        lv_obj_set_pos(s->shield,0,24);lv_obj_set_size(s->shield,320,216);
+        lv_obj_set_pos(s->shield,0,24);lv_obj_set_size(s->shield,SCREEN_WIDTH,SCREEN_HEIGHT - 24);
         lv_obj_set_style_bg_color(s->shield,lv_color_hex(0xF3F6FA),0);lv_obj_set_style_bg_opa(s->shield,LV_OPA_COVER,0);
         lv_obj_remove_flag(s->shield,LV_OBJ_FLAG_SCROLLABLE);lv_obj_add_flag(s->shield,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(s->shield,pointer,LV_EVENT_CLICKED,nullptr);
-        // WHY: borrow the live expression with its original math style. This
-        // keeps the insertion context visible without cloning a long AST or
-        // moving/resizing the actual editor and losing its viewport on cancel.
-        s->context.create(s->shield);s->context.setAutoHeightEnabled(false);
-        lv_obj_set_style_bg_opa(s->context.obj(),LV_OPA_TRANSP,0);
-        s->context.setMathStyle(receiver.style);s->context.setEmptyRootPlaceholderVisible(false);
-        s->context.setExpression(s->root,receiver.cursor);s->context.stopCursorBlink();
-        const int contextHeight=std::max(24,std::min(48,int(s->root->layout().height())+6));
-        lv_obj_set_pos(s->context.obj(),PopupX,2);lv_obj_set_size(s->context.obj(),PopupWidth,contextHeight);
-        lv_obj_remove_flag(s->context.obj(),LV_OBJ_FLAG_CLICKABLE);
-        const int popupY=contextHeight+6;s->height=210-popupY;
+        const int available=(int(SCREEN_HEIGHT)-ShieldTop)-PanelBottomGap;
+        const int contextHeight=std::max(22,std::min(34,int(s->root->layout().height())+6));
+        // WHY: on 320x156 the duplicate expression strip would leave one list
+        // row; build it only when it is affordable, and never leak a hidden
+        // canvas when it is not.
+        const bool showContext=available-(contextHeight+4)>=MinPanelWithContext;
+        int popupY=2;
+        if(showContext) {
+            // WHY: borrow the live expression with its original math style. This
+            // keeps the insertion context visible without cloning a long AST or
+            // moving/resizing the actual editor and losing its viewport on cancel.
+            s->context.create(s->shield);s->context.setAutoHeightEnabled(false);
+            lv_obj_set_style_bg_opa(s->context.obj(),LV_OPA_TRANSP,0);
+            s->context.setMathStyle(receiver.style);s->context.setEmptyRootPlaceholderVisible(false);
+            s->context.setExpression(s->root,receiver.cursor);s->context.stopCursorBlink();
+            lv_obj_set_pos(s->context.obj(),PopupX,2);
+            lv_obj_set_size(s->context.obj(),PopupWidth,contextHeight);
+            lv_obj_remove_flag(s->context.obj(),LV_OBJ_FLAG_CLICKABLE);
+            popupY=contextHeight+4;
+        }
+        s->height=available-popupY;
         s->panel=lv_obj_create(s->shield);lv_obj_remove_style_all(s->panel);
         lv_obj_set_pos(s->panel,PopupX,popupY);lv_obj_set_size(s->panel,PopupWidth,s->height);
         lv_obj_remove_flag(s->panel,LV_OBJ_FLAG_SCROLLABLE);lv_obj_add_flag(s->panel,LV_OBJ_FLAG_CLICKABLE);
@@ -467,24 +493,24 @@ bool open(lv_obj_t* parent,Receiver receiver) {
         lv_obj_set_style_border_post(s->panel,true,0);
         lv_obj_set_style_radius(s->panel,4,0);
         lv_obj_add_event_cb(s->panel,drawHelp,LV_EVENT_DRAW_POST,nullptr);
-        s->title=label(s->panel,0,0,PopupWidth,ui::tutorFont12());lv_obj_set_height(s->title,23);
-        lv_obj_set_style_pad_left(s->title,10,0);lv_obj_set_style_pad_top(s->title,4,0);
+        s->title=label(s->panel,0,0,PopupWidth,ui::tutorFont12());lv_obj_set_height(s->title,TitleHeight);
+        lv_obj_set_style_pad_left(s->title,10,0);lv_obj_set_style_pad_top(s->title,3,0);
         lv_obj_set_style_bg_color(s->title,lv_color_hex(Ink),0);lv_obj_set_style_bg_opa(s->title,LV_OPA_COVER,0);
         lv_obj_set_style_text_color(s->title,lv_color_white(),0);
-        s->counter=label(s->panel,232,5,46,ui::tutorFont10());lv_obj_set_style_text_color(s->counter,lv_color_hex(0xD6DEE8),0);
+        s->counter=label(s->panel,232,3,46,ui::tutorFont10());lv_obj_set_style_text_color(s->counter,lv_color_hex(0xD6DEE8),0);
         s->path=label(s->panel,8,RowTop,PopupWidth-18,queryFont());
         s->hint=label(s->panel,7,s->height-FooterHeight+2,PopupWidth-12,ui::tutorFont12());
         lv_obj_set_style_text_color(s->hint,lv_color_hex(Muted),0);
         for(unsigned i=0;i<s->tabs.size();++i) {
-            auto* tab=label(s->panel,1+70*i,23,70,ui::tutorFont12());s->tabs[i]=tab;
-            lv_obj_set_height(tab,22);lv_obj_set_style_pad_top(tab,4,0);
+            auto* tab=label(s->panel,1+70*i,TitleHeight,70,ui::tutorFont12());s->tabs[i]=tab;
+            lv_obj_set_height(tab,TabsHeight);lv_obj_set_style_pad_top(tab,3,0);
             lv_obj_set_style_text_align(tab,LV_TEXT_ALIGN_CENTER,0);
             lv_obj_set_style_bg_opa(tab,LV_OPA_COVER,0);
             lv_obj_set_style_border_side(tab,LV_BORDER_SIDE_BOTTOM,0);
             lv_obj_set_style_border_color(tab,lv_color_hex(Accent),0);
             lv_obj_add_flag(tab,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(tab,pointer,LV_EVENT_CLICKED,nullptr);
         }
-        s->message=label(s->panel,10,RowTop+7,PopupWidth-20,ui::tutorFont12());
+        s->message=label(s->panel,10,RowTop+5,PopupWidth-20,ui::tutorFont12());
         lv_label_set_long_mode(s->message,LV_LABEL_LONG_WRAP);lv_obj_set_height(s->message,s->height-RowTop-FooterHeight-13);
         lv_obj_set_style_pad_all(s->message,7,0);lv_obj_set_style_bg_color(s->message,lv_color_white(),0);
         lv_obj_set_style_bg_opa(s->message,LV_OPA_COVER,0);lv_obj_set_style_border_width(s->message,1,0);
@@ -632,7 +658,8 @@ bool debug(const char* expected) {
     if(!std::strcmp(expected,"geometry")) {
         lv_obj_update_layout(s->shield);
         lv_area_t popup;lv_obj_get_coords(s->panel,&popup);
-        if(popup.x1<10 || popup.x2>309 || popup.y1<50 || popup.y2>237)return false;
+        if(popup.x1<10 || popup.x2>309 || popup.y1<ShieldTop+1 ||
+           popup.y2>int(SCREEN_HEIGHT)-1)return false;
         for(auto* tab:s->tabs)if(lv_obj_get_style_outline_width(tab,LV_PART_MAIN))return false;
         if(s->level().group==Search && !s->options && !s->help && !lv_obj_has_flag(s->message,LV_OBJ_FLAG_HIDDEN)) {
             lv_area_t query,message;lv_obj_get_coords(s->path,&query);lv_obj_get_coords(s->message,&message);

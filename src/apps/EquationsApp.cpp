@@ -1,4 +1,5 @@
 #include "ui/Toolbox.h"
+#include "../Config.h"
 /*
  * NeoCalculator - NumOS
  * Copyright (C) 2026 Juan Ramon
@@ -15,6 +16,7 @@
  */
 
 #include "EquationsApp.h"
+#include "../ui/HelpOverlay.h"
 #include "../input/KeyboardManager.h"
 #include "../input/KeySemanticResolver.h"
 #include "../ui/MathTypography.h"
@@ -32,11 +34,14 @@
 extern bool setting_complex_enabled;
 using namespace vpam;
 namespace {
-constexpr int W = 320, CONTENT_Y = 54, CONTENT_H = 166;
+constexpr int W = 320, CONTENT_Y = 54;
+constexpr int FOOTER_H = 18;
+constexpr int CONTENT_H = SCREEN_HEIGHT - CONTENT_Y - FOOTER_H - 3;
 constexpr uint32_t ACCENT = 0xE05500, FOCUS = 0x4A90D9;
 constexpr const char* TEMPLATES[] = {"Blank equation", "Polynomial", "Exponential", "Logarithmic"};
 // Fixed widgets never enter the scroll area: header 0..24, title 28..49,
-// content 54..219, footer 225..237. Math retains its normal STIX metrics.
+// content 54..(SCREEN_HEIGHT-FOOTER_H-3), footer at HINT_Y. Math retains its
+// normal STIX metrics.
 lv_obj_t* box(lv_obj_t* parent, int x, int y, int w, int h) {
     auto* obj = lv_obj_create(parent);
     lv_obj_set_pos(obj,x,y); lv_obj_set_size(obj,w,h);
@@ -120,20 +125,20 @@ lv_obj_t* EquationsApp::text(lv_obj_t* parent, const char* value, int x, int y, 
     lv_label_set_text(label,value); return label;
 }
 void EquationsApp::header(const char* title, const char* hint) {
-    lv_label_set_text(_title,title); lv_label_set_text(_hint,hint);
+    (void)hint;
+    lv_label_set_text(_title,title);
     _statusBar.setTitle("Equations"); _statusBar.update();
 }
 void EquationsApp::begin() {
     if (_screen) return;
     _stepLocale=numos::tutor::productLocale;
-    _screen=box(nullptr,0,0,320,240);
+    _screen=box(nullptr,0,0,SCREEN_WIDTH,SCREEN_HEIGHT);
     _statusBar.create(_screen); _statusBar.setTitle("Equations"); _statusBar.setBatteryLevel(100);
     _title=text(_screen,"",8,30,304);
     _body=box(_screen,6,CONTENT_Y,308,CONTENT_H);
     lv_obj_add_flag(_body,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(_body,LV_DIR_VER); lv_obj_set_scrollbar_mode(_body,LV_SCROLLBAR_MODE_AUTO);
-    _hint=text(_screen,"",6,225,308);
-    lv_obj_set_style_text_font(_hint,ui::tutorFont10(),0);
+    ui::HelpChip::create(_screen, SCREEN_WIDTH - 22, SCREEN_HEIGHT - 18);
     showEqList();
 }
 void EquationsApp::load() {
@@ -165,7 +170,7 @@ void EquationsApp::end() {
     _giacResult={}; _derivation={}; _stepIndex=0; _teachingPage=0; _stepDetail=true;
     _statusBar.destroy();
     if (_screen) lv_obj_delete(_screen);
-    _screen=_title=_body=_hint=nullptr;
+    _screen=_title=_body=nullptr;
     _numEquations=0; _listFocus=0; _editingIndex=-1; _page=0; _errorRow=-1;
     _equationEpoch=1; _solveEpoch=_stepsEpoch=0;
     _state=State::EQ_LIST; _resultKind=ResultKind::None; _tutorStatus=TutorStatus::Disabled;
@@ -300,7 +305,7 @@ void EquationsApp::closeVariables() {
 }
 void EquationsApp::showVariables() {
     closeVariables(); _variableFocus=0;
-    _variableMenu=box(_screen,42,78,236,114);
+    _variableMenu=box(_screen,42,(SCREEN_HEIGHT-114)/2,236,114);
     lv_obj_set_style_border_width(_variableMenu,2,0);
     lv_obj_set_style_border_color(_variableMenu,lv_color_hex(FOCUS),0);
     text(_variableMenu,"Insert variable",10,8);
@@ -1044,8 +1049,8 @@ bool EquationsApp::debugAssert(const std::string& expected) {
             lv_area_t a{},b{}; lv_obj_get_coords(child,&a); lv_obj_get_coords(parent,&b);
             return a.x1>=b.x1 && a.y1>=b.y1 && a.x2<=b.x2 && a.y2<=b.y2;
         };
-        if(!inside(_title,_screen) || !inside(_hint,_screen) || !inside(_body,_screen)) return false;
-        if(lv_obj_get_y(_title)+lv_obj_get_height(_title)>CONTENT_Y || lv_obj_get_y(_hint)<CONTENT_Y+CONTENT_H) return false;
+        if(!inside(_title,_screen) || !inside(_body,_screen)) return false;
+        if(lv_obj_get_y(_title)+lv_obj_get_height(_title)>CONTENT_Y) return false;
         if(_state==State::EQ_LIST || _state==State::TEMPLATE) {
             int f=_state==State::EQ_LIST?_listFocus:_templateFocus;
             if(!_rows[f]) return false;
