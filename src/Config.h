@@ -165,7 +165,7 @@ static const int PIN_TFT_DC   =  40;
 static const int PIN_TFT_RST  =  38;
 static const int PIN_TFT_BL   =  42;   // backlight on GPIO42 (active high)
 
-// Tamaño lógico del FIRMWARE tras la rotación 1 (landscape: 320 w × 156 h).
+// Tamaño lógico del FIRMWARE tras la rotación 3 (landscape: 320 w × 156 h).
 // El shell fx-82 solo expone 156 de las 240 filas del panel; el emulador host
 // usa el mismo canvas lógico para que una captura sea comparable con el equipo.
 inline constexpr uint16_t SCREEN_WIDTH    = 320;
@@ -173,27 +173,12 @@ inline constexpr uint16_t SCREEN_HEIGHT   = 156;
 inline constexpr uint16_t SCREEN_OFFSET_Y = 54;
 inline constexpr uint8_t  SCREEN_ROTATION = 3;
 
-// ── Teclado físico 5×10 — hardware actual (PCB en progreso) ────────────────
+// ── Teclado físico 9×6 — escaneado por el TCA9555 (INT en GPIO14) ──────────
+// No hay GPIOs de matriz en el ESP32: las 6 columnas y 9 filas viven en el
+// expansor I²C. Ver Keyboard.h para el mapa físico y el escaneo.
 //
-// Escaneo: Filas = OUTPUT (LOW activo), Columnas = INPUT_PULLUP (LOW = pulsada).
-//
-// ✅ Conflicto GPIO 4/5 resuelto (2026-03-02):
-//   C0 y C1 reasignados de GPIO 4 (TFT_DC) y GPIO 5 (TFT_RST)
-//   a GPIO 6 y GPIO 7, que están libres.
-//
-// Filas (OUTPUT) — 5 filas → GPIO 1, 2, 41, 42, 40.
-static const int KBD_ROW_PINS[5] = { 1, 2, 41, 42, 40 };
-
-// Columnas (INPUT_PULLUP) — 10 posibles; solo las 3 primeras están cableadas.
-// Cableado activo: C0=GPIO6, C1=GPIO7, C2=GPIO8
-static const int KBD_COL_PINS[10] = { 6, 7, 8, 3, 15, 16, 17, 18, 21, 47 };
-
-static const uint8_t KBD_ROWS           = 5;
-static const uint8_t KBD_COLS           = 10;
-static const uint8_t KBD_CONNECTED_COLS = 3;   // ← Aumentar al conectar más columnas
-
 // ── Bus I²C del TCA9555 (escáner de teclado) ───────────────────────────────
-// Bench-tested CAM wiring: the expander scans the 9x6 keypad.
+// Netlist Cfx-port-1.25x: SDA=GPIO47, SCL=GPIO6, /INT=GPIO14.
 static const int KBD_I2C_SDA_PIN = 47;
 static const int KBD_I2C_SCL_PIN = 6;
 static const int KBD_I2C_INT_PIN = 14;   // TCA9555 /INT -> ESP32-S3 GPIO14

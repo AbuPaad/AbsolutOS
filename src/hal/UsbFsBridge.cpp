@@ -21,9 +21,11 @@ namespace usb {
 
 namespace {
 
-/// Sync is available whenever the device is enumerated; the host still asks
-/// for USB Mode. Default ON keeps `USB …` lines working out of the box.
-bool        s_active   = true;
+/// USB Mode is owned by the Expressions app: it is enabled on entry and
+/// disabled on exit, so other apps are never exposed to host file commands.
+/// PING still answers while inactive (mode=normal) so the host can find the
+/// port without touching the filesystem.
+bool        s_active   = false;
 uint32_t    s_cmdCount = 0;
 std::string s_lastCmd  = "Ready";
 

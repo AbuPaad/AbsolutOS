@@ -708,6 +708,28 @@ void SystemApp::handleKey(const KeyEvent &rawEvent) {
         }
     }
 
+    // ── GLOBAL: ON key → full display re-init (white-screen recovery) ──
+    // Restores the known-good controller state without rebooting: hardware
+    // reset + vendor table + rotation/MADCTL/GAMMA + GRAM clear, then a full
+    // LVGL repaint. The ON key owns no app action, so this is safe everywhere.
+    if (ev.action == KeyAction::PRESS && ev.code == KeyCode::ON) {
+#if defined(ARDUINO)
+        _display.begin();
+        // Re-apply the tracked PWM level: the ON key must not silently reset a
+        // dimmed backlight.
+        _display.setBacklightLevel(setting_brightness);
+        _display.clear(TFT_BLACK);
+#endif
+        if (lv_screen_active() != nullptr) {
+            lv_obj_invalidate(lv_screen_active());
+        }
+        Serial.println("[DISPLAY] ON key: full display re-init");
+        km.reset();
+        _shiftActive = false;
+        _alphaActive = false;
+        return;
+    }
+
     // Production HOME is a hard navigation boundary: release all logical
     // keys and clear modifiers before changing the active application.
     if (ev.code == KeyCode::HOME) {

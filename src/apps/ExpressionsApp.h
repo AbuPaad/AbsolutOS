@@ -22,8 +22,9 @@
  * There is deliberately:
  *   · no rename on the device — names are a PC-side concern (the device only
  *     knows "Expr <id>"); renaming happens in the PC app's history;
- *   · no USB-Mode toggle — the USB bridge is firmware-wide and always
- *     listening, so it answers a PC PING at any time;
+ *   · no user-facing USB-Mode toggle — the USB bridge is enabled only while
+ *     this app is frontmost and answers a PC PING as "mode=normal" elsewhere,
+ *     so no other app can be reached by host file commands;
  *   · no export sheet — saving with EXE always auto-exports locally; the PC
  *     pulls the queued file when the user presses its Scan button.
  *

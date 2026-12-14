@@ -26,6 +26,7 @@
 
 #include "../math/AngleModeRuntime.h"
 #include "../math/expr_export.h"
+#include "../hal/UsbFsBridge.h"
 #include "../ui/HelpOverlay.h"
 
 namespace {
@@ -115,9 +116,13 @@ void ExpressionsApp::begin() {
     reloadEntries();
     rebuildRows();
     updateHint();
+    // The export/sync bridge is only exposed while this app owns the screen.
+    usb::UsbFsBridge::setActive(true);
 }
 
 void ExpressionsApp::end() {
+    // Leaving the app closes the host-facing sync surface with it.
+    usb::UsbFsBridge::setActive(false);
     _editor.end();
     for (int i = 0; i < MAX_ROWS; ++i) {
         _rowTrees[i].reset();

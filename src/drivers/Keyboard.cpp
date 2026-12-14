@@ -211,18 +211,12 @@ uint16_t Keyboard::diagnosticActiveColumns(const uint8_t row) const {
 #include "../lib/TCA9555/TCA9555.h"
 #include "../input/KeyboardManager.h"
 
-// ── Keymap 5×10 ───────────────────────────────────────────────────────────────
+// ── Keymap 9×6 (TCA9555) ──────────────────────────────────────────────────────
 //
-// Diseño visual de las 15 teclas ACTUALMENTE CABLEADAS (cols 0-2):
-// (C0/C1 reasignados de GPIO 4/5 → GPIO 6/7 para evitar conflicto con TFT_DC/RST)
-//
-//  Col →   C0 (GPIO 6)  C1 (GPIO 7)  C2 (GPIO 8)  C3…C9 (no cableadas)
-//  R0 (GPIO  1)   7           8           9
-//  R1 (GPIO  2)   4           5           6
-//  R2 (GPIO 41)   1           2           3
-//  R3 (GPIO 42)   0          AC         ENTER
-//  R4 (GPIO 40)   +           -           ×
-//
+// 9 sensed rows × 6 driven columns, all on the TCA9555:
+//   columns = P00..P05 (driven LOW), rows = P06 + P10..P17 (inputs, pulled up).
+// I²C SDA=GPIO47, SCL=GPIO6, /INT=GPIO14 (falling edge). See netlist
+// Cfx-port-1.25x, nets /Keypad?Matrix/C1..C6 and R1..R9.
 // Key mapping for the 9x6 matrix, transcribed from keypad-map.json v1
 // (9 sensed rows x 6 driven columns, indexed [row][col]).
 //

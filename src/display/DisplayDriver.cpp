@@ -182,16 +182,19 @@ void DisplayDriver::begin() {
     _tft.writedata(numos::display::displayMadctl(
         SCREEN_ROTATION, numos::display::ColorOrder::Bgr));
     _tft.endWrite();
-    // No colour inversion: the vendor sequence + gamma are authored for a
-    // non-inverted panel (the bench never sent INVOFF/INVON).
-    _tft.invertDisplay(false);
+    // This panel needs display inversion ON: with it off the IPS glass renders
+    // the UI as a negative. Rotation stays 3 (landscape cut-out).
+    _tft.invertDisplay(true);
 
     // Logical canvas is 320x156 on 240 rows of glass.  MEASURED: the cut-out is
     // NOT centred — 54 px bar above, 30 px below — so the flush is shifted down
     // by SCREEN_OFFSET_Y, not by half the remainder.  The bars come from this
     // offset - never from app-drawn pixels.
-    Serial.printf("[TFT] rotation=%u madctl=0x%02X inverted=false xOffset=0 yOffset=%u\\n",
-                  (unsigned)SCREEN_ROTATION, 0xA8, (unsigned)SCREEN_OFFSET_Y);
+    Serial.printf("[TFT] rotation=%u madctl=0x%02X inverted=true xOffset=0 yOffset=%u\n",
+                  (unsigned)SCREEN_ROTATION,
+                  (unsigned)numos::display::displayMadctl(
+                      SCREEN_ROTATION, numos::display::ColorOrder::Bgr),
+                  (unsigned)SCREEN_OFFSET_Y);
     _xOffset = 0;
     _yOffset = static_cast<int16_t>(SCREEN_OFFSET_Y);
 #endif
@@ -539,7 +542,7 @@ bool DisplayDriver::applyCanvasPlacement(int16_t xOffset, int16_t yOffset, uint8
     _tft.setRotation(rotation);
     _xOffset = xOffset;
     _yOffset = yOffset;
-    _tft.invertDisplay(false);
+    _tft.invertDisplay(true);
     invalidateLvglFrame();
     return true;
 }
